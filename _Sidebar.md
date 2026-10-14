@@ -5,6 +5,7 @@
 - [AI context](AI-context)
 - [Open questions](Open-questions)
 - [Architecture decisions](ADR-decisions)
+- [Cloud Infrastructure](Infrastructure)
 
 **Repository**
 
