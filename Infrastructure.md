@@ -76,7 +76,7 @@ flowchart LR
 | `stage` | Available | Smallest database tier, single zone, 0 to 2 Cloud Run instances |
 | `prod` | Planned | Same module in a separate GCP project, with a highly available database (regional) |
 
-Both environments use the same Terraform module (`infrastructure/modules/app_environment`). Environment-specific values live in `infrastructure/envs/<env>/main.tf`, and each environment keeps its own state.
+Both environments use the same Terraform module (`infrastructure/modules/app`). Environment-specific values live in `infrastructure/envs/<env>/main.tf`, and each environment keeps its own state.
 
 ## Running and changing the infrastructure
 
