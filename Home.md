@@ -1,6 +1,6 @@
 # ZPI Studio documentation
 
-The Wiki holds the project's detailed guides and shared context. Repository READMEs provide directory entry points, while the existing workflow and naming rules remain under `docs/`. Issues and PRs define task scope, progress, and acceptance criteria.
+The Wiki holds the project's detailed guides and shared context. 
 
 The migration is part of [#42](https://github.com/studioforyou/zpi-studio/issues/42) and [PR #182](https://github.com/studioforyou/zpi-studio/pull/182). The new repository README navigation is available once that PR is integrated. The guides describe the application skeleton inspected at `f1d152d`; later implementation must be checked against its own source and verification evidence.
 
