@@ -1,13 +1,21 @@
-**[ZPI Studio documentation](Home)**
+**[Home](Home)**
+
+**Project documentation**
+
+- [Architecture decisions](ADR-decisions)
+- [Cloud infrastructure](Infrastructure)
+- [API conventions](API-Convention)
+- [API error codes](API-Error-codes)
+
+**Agents and assistants**
 
 - [Shared context](Shared-context)
-- [AI context](AI-context)
-- [Architecture decisions](ADR-decisions)
-- [Cloud Infrastructure](Infrastructure)
+- [AI context guide](AI-context)
 
 **Repository**
 
 - [Project](https://github.com/studioforyou/zpi-studio)
-- [Workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md)
+- [Local database and migrations](https://github.com/studioforyou/zpi-studio/blob/main/README.md)
+- [Team workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md)
 - [Naming conventions](https://github.com/studioforyou/zpi-studio/blob/main/docs/NAMING_CONVENTIONS.md)
-- [Backlog](https://github.com/studioforyou/zpi-studio/issues)
+- [Tasks and priorities](https://github.com/studioforyou/zpi-studio/issues)
