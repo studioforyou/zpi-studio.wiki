@@ -1,4 +1,4 @@
-# zpi-studio
+# StudioForYou Database
 
 ```
 zpi-studio
