@@ -28,7 +28,7 @@ Each directory has a README describing its purpose, setup, and local guidance. S
 
 ## Working on the project
 
-- [Local database and migrations](https://github.com/studioforyou/zpi-studio/blob/main/README.md)
+- [Local database and migrations](Database-instructions)
 - [Team workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md)
 - [Naming conventions](https://github.com/studioforyou/zpi-studio/blob/main/docs/NAMING_CONVENTIONS.md)
 - [Tasks and priorities](https://github.com/studioforyou/zpi-studio/issues)
