@@ -1,26 +1,30 @@
 # Shared context
 
-These are the common instructions for contributors and AI tools. Provide this page explicitly at the start of a task; the [AI context guide] explains access and verification. 
+Common working rules for contributors and AI assistants. Use [AI context](AI-context) to provide these rules to an assistant.
 
-## Begin with context
+## Before work
 
-1. Read the checked-out root `README.md` for the current branch capabilities and inspection baseline; find the repository through [Home](Home).
-2. Use [Home](Home#sources-of-truth) and the checked-out `docs/README.md` to find the task's authoritative sources. Read the relevant issue and acceptance criteria when access is available; report missing access instead of inventing its contents.
-3. Before working in an area, read its README and any nested `AGENTS.md` or tool-specific instruction file. Do not assume that changing directories automatically loads new instructions.
-4. Follow the current user's task scope. This migration is documentation work. Application implementation and operational automation require their own explicitly scoped tasks.
+1. Read [Home](Home), the checked-out repository README, and the task requirements and acceptance criteria.
+2. Read the READMEs along the path to the directory you will work in and any applicable local instruction files, then the technical guides needed for the task.
+3. Inspect the branch and working tree. Identify existing changes and preserve work outside the requested scope.
 
-## Shared working rules
+## Working rules
 
-- Follow [naming and language conventions](https://github.com/studioforyou/zpi-studio/blob/main/docs/NAMING_CONVENTIONS.md) and the [team workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md). Keep repository content in English; conversation may use the user's preferred language.
-- Keep one source for each rule. Link to requirements, the glossary, and ADRs instead of recreating them in instructions or session summaries.
-- Distinguish implemented behavior, planned capabilities, and proposed decisions. Use [open questions](https://github.com/studioforyou/zpi-studio/wiki/Open-questions) for unresolved agreements. Do not approve business rules, architecture, or course requirements on the team's behalf.
-- Inspect the current branch, working tree, and task boundaries before changing files. Preserve unrelated work. Explicit authorization in the current task determines which operations may be performed; these instructions do not grant permission to publish or discard work.
-- If instructions conflict, state the conflict and its sources. Do not rewrite a team convention silently to match a tool's defaults. Continue independent work when the unresolved point does not affect it.
-- Update related documentation in the same change, following the [maintenance rules](https://github.com/studioforyou/zpi-studio/wiki#keeping-documentation-current).
+- Follow the [team workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md) and [naming conventions](https://github.com/studioforyou/zpi-studio/blob/main/docs/NAMING_CONVENTIONS.md).
+- Keep changes within the user's request. Link to authoritative documents instead of duplicating their rules.
+- Distinguish implemented behavior, documented plans, and proposals. Business and architecture decisions require team acceptance.
+- Report missing sources, conflicting instructions, or changes made by another contributor. Clarify anything that affects correctness before continuing dependent work; continue independent work where possible.
+
+## Approval boundaries
+
+Before each remote change, present its exact scope, purpose, and verification results, then obtain the user's explicit approval for that action.
+
+This includes pushes, pull requests, issue edits and comments, merges, remote branches and tags, releases, repository settings, and Wiki edits. A general request to work on a task does not grant approval to publish changes.
+
+Local work must stay within the authorized task. Do not discard or overwrite unrelated work.
 
 ## Verification and handoff
 
-- Use the checks appropriate to the task. For documentation, check links, source consistency, English wording, and diagrams.
-- Consult [local development notes](https://github.com/studioforyou/zpi-studio/wiki/Local-development) before reporting setup or test commands as working. Preserve the distinction between configuration validation and running the application.
-- Report the result, affected documents, checks actually performed, and unresolved questions. Do not claim that an issue is complete or a command passed without evidence.
-
+- Run checks appropriate to the change and report only checks actually performed.
+- Check affected documentation, links, terminology, and diagrams; prepare related documentation updates.
+- Summarize the result, changed files, verification outcomes, and unresolved questions. Identify any remote actions awaiting approval.
