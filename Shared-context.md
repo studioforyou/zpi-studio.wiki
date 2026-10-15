@@ -1,7 +1,7 @@
 # Shared context
 
-These are the common instructions for contributors and AI tools. Provide this page explicitly at the start of a task; the [AI context guide](AI-context) explains access and verification. 
-V
+These are the common instructions for contributors and AI tools. Provide this page explicitly at the start of a task; the [AI context guide] explains access and verification. 
+
 ## Begin with context
 
 1. Read the checked-out root `README.md` for the current branch capabilities and inspection baseline; find the repository through [Home](Home).
