@@ -1,4 +1,4 @@
-# ZPI Studio
+# Studio For You
 
 Studio management system for clients, trainers, and administrators, with mobile and web clients using a shared backend API.
 
