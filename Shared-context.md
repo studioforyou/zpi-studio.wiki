@@ -24,4 +24,3 @@ These are the common instructions for contributors and AI tools. Provide this pa
 - Consult [local development notes](https://github.com/studioforyou/zpi-studio/wiki/Local-development) before reporting setup or test commands as working. Preserve the distinction between configuration validation and running the application.
 - Report the result, affected documents, checks actually performed, and unresolved questions. Do not claim that an issue is complete or a command passed without evidence.
 
-Tool loading details and a read-only context check are in [AI context](https://github.com/studioforyou/zpi-studio/wiki/AI-context). A future workflow assistant is specified separately in [#43](https://github.com/studioforyou/zpi-studio/issues/43).
