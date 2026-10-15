@@ -1,4 +1,4 @@
-# Studio For You
+# StudioForYou Documentation
 
 Studio management system for clients, trainers, and administrators, with mobile and web clients using a shared backend API.
 
