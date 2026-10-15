@@ -1,57 +1,31 @@
 # AI context guide
 
-This guide is part of the documentation migration for [#42](https://github.com/studioforyou/zpi-studio/issues/42). It explains how Codex and Claude can read the same Wiki context. Operational assistant behavior remains a separate specification in [#43](https://github.com/studioforyou/zpi-studio/issues/43).
+Use this guide with Codex or Claude. [Shared context](Shared-context) defines the common working rules.
 
-## Shared context
+## Start a session
 
-[Shared context](Shared-context) is the common instruction source. Team rules remain in their owning repository documents, linked from [Home](Home). Personal chat history and machine-local memory do not establish team decisions.
+1. Provide the URLs or contents of [Home](Home), [Shared context](Shared-context), and this guide. Ask the assistant to read them.
+2. Confirm which pages and local instruction files the assistant actually read. If a source is inaccessible, provide its contents or resolve access before relying on it.
+3. Provide the task and ask the assistant to read the READMEs for the relevant directories, source files, and technical guides.
 
-After this migration, the repository has README entry points and no project `AGENTS.md` or `CLAUDE.md`. A Wiki page is outside the repository instruction-file hierarchy. Provide the Wiki context explicitly at task start; verify access before relying on it.
+Verify access to Wiki pages explicitly, alongside any local instruction files loaded by the tool. A link alone does not confirm that its contents were read.
 
-## Providing context to either tool
+## Assistant procedures
 
-1. Start a fresh session in the intended repository checkout.
-2. Ask the tool to read the root README, `docs/README.md`, this guide, and [Shared context](Shared-context). Use an authorized GitHub connection, browser, or a local checkout of the Wiki. If the tool cannot access the Wiki, provide the relevant page text explicitly.
-3. Read the relevant area's README, issue scope and acceptance criteria, and task-specific sources. Check for local instruction files before changing an area.
-4. Ask the tool to identify the repository revision, Wiki revision or retrieval date, and sources it actually read. Report inaccessible sources and conflicts; a link alone is not evidence that its contents were read.
+| Request | Steps | Result |
+| --- | --- | --- |
+| Understand a task | Read its scope and acceptance criteria; identify sources, dependencies, and missing information. | Scope summary and relevant files |
+| Start work | Inspect the branch and existing changes; confirm the base branch and prepare a task branch within the authorized scope. | Local working context ready |
+| Prepare commits and a pull request | Review the actual diff; group related changes; draft commit messages and the PR description using project conventions. | Reviewable local changes and publication drafts |
+| Review documentation | Check links, source consistency, and agreement with code and configuration. | Findings with source references |
+| Hand off work | Report the result, checks, unresolved questions, and pending approvals. | Concise handoff |
 
-Example read-only prompt:
+Apply the approval and conflict rules in [Shared context](Shared-context) throughout these procedures.
 
-```text
-Without modifying files or GitHub, read README.md, docs/README.md,
-https://github.com/studioforyou/zpi-studio/wiki/Shared-context and
-https://github.com/studioforyou/zpi-studio/wiki/AI-context.
-List the sources you actually read and any automatically loaded instruction files.
-Identify the current branch capabilities, requirements, glossary and architecture
-sources, CI/staging implementation status, and branch/commit naming rules.
-Explain which sources you would read before working in backend/.
-Cite paths or page links, and report anything you could not access.
-```
+## Check the context
 
-## Tool-specific loading
+Ask the assistant:
 
-Codex's automatic project instruction discovery follows local instruction files from the project root to the working directory. It does not fetch Wiki links through that file discovery. For this repository, use the explicit reading procedure above. Source: [OpenAI's AGENTS.md guide](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
+> Without changing files or remote resources, list the sources you actually read and distinguish automatically loaded instructions from explicitly retrieved Wiki pages. Identify the architecture, API, infrastructure, workflow, and naming sources. Explain which actions require user approval and report missing or conflicting information.
 
-Claude Code loads local project instructions through its supported instruction files. With those project files removed, provide the Wiki pages explicitly. Use `/context` or `/memory` to inspect local instruction sources, and distinguish them from Wiki pages read during the task. Source: [Claude Code's project memory guidance](https://code.claude.com/docs/en/memory).
-
-Automatically loading this Wiki would need separately scoped integration work. Neither the README links nor this guide configure it.
-
-## Read-only navigation check
-
-Run the example prompt in each tool. Compare the answers against these sources rather than another model's wording.
-
-| Check | Expected source and interpretation |
-| --- | --- |
-| Current capabilities | The checked-out root README and code; the migration branch contains the original application skeleton. |
-| Requirements | [Home](Home#sources-of-truth) -> #20 and the backlog. |
-| Glossary | [Open questions](Open-questions#q-003--domain-terminology); no glossary page was available at migration time. |
-| Architecture | [ADR-decisions](ADR-decisions) and #4; distinguish listed choices, acceptance evidence, and implementation. |
-| CI and staging | Existing workflow describes the lifecycle; actual code/configuration establishes implementation status. No automation or staging configuration is present in the inspected migration branch. |
-| Naming | Repository `docs/NAMING_CONVENTIONS.md`, linked from [Home](Home). |
-| Backend context | Shared context -> backend README/source -> relevant issue -> [Local development](Local-development); inspect for local instructions. |
-
-Record tool/version, starting directory, repository and Wiki revisions, automatically loaded files, explicitly retrieved pages, date, and result in the documentation PR. Repeat from `backend/` when checking directory navigation. Mark unavailable checks **Not run**.
-
-## Verification record
-
-During migration on 2026-10-13, the author checked the linked official guidance and the new navigation. Fresh-session retrieval checks in Codex and Claude were **Not run**. The earlier draft's `CLAUDE.md` import check no longer applies after removal of that file. Reading these pages in an existing conversation does not verify fresh-session behavior.
+Compare the answer with the source documents. Record unavailable checks as not run; do not infer successful loading or application verification from the presence of a link.
