@@ -40,7 +40,17 @@ HTTP methods: `GET` read; `POST` create or action; `PATCH` partial update; `DELE
 
 ## 5. Authentication
 
-Every endpoint except login, refresh and `GET /actuator/health` requires `Authorization: Bearer <accessToken>`. A `401` means the token is missing or expired: the client refreshes once, then logs out. A `403` means the caller is authenticated but not permitted.
+Operations fall into three groups, depending on how the caller proves who they are:
+
+| Group | Caller identified by | Examples |
+|---|---|---|
+| **Session operations** (almost all endpoints) | `Authorization: Bearer <accessToken>` received at login | `GET /customers/{customerId}/reservations`, `POST /customers/{customerId}/reservations` |
+| **Public operations** | nothing; the caller has no session yet | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/register`, `POST /auth/password-reset/request`, `GET /actuator/health` |
+| **Token operations** (public, secret in the request) | a single-use token from an e-mail link, sent in the request body (in the URL for the calendar feed) | `POST /auth/invitations/accept`, `POST /auth/password-reset/confirm`, `GET /calendar-feeds/{token}/events.ics` |
+
+Registration and invitation activation happen before the person has an access token, so they are public or token operations: they are never sent with `Authorization`, and they never return `401` for a missing bearer token. 
+
+For session operations, a `401` means the access token is missing or expired: the client refreshes once, then logs out. A `403` means the caller is authenticated but not permitted. Self-registration returns no tokens: the account is `PENDING_APPROVAL`, and login answers `403 ACCOUNT_PENDING_APPROVAL` until it is approved.
 
 Login returns what the app needs to build its session. Token format and lifetimes are not part of this contract.
 
@@ -56,18 +66,41 @@ POST /api/v1/auth/login
   "refreshToken": "...",
   "account": {
     "accountId": "uuid",
+    "email": "anna@example.com",
     "displayName": "Anna Kowalska",
     "roles": ["CLIENT", "TRAINER"],
+    "staffProfileId": "uuid",
     "profiles": [
-      { "id": "uuid", "displayName": "Anna Kowalska" },
-      { "id": "uuid", "displayName": "Jan Kowalski" }
+      { "id": "uuid", "displayName": "Anna Kowalska", "isChild": false },
+      { "id": "uuid", "displayName": "Jan Kowalski", "isChild": true }
     ],
     "activeProfileId": "uuid"
   }
 }
 ```
 
-`profiles` are the customer profiles the account may act for: its own and its children's. It is empty for an account without a customer profile (e.g. a trainer-only account). `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` complete the set.
+`profiles` are the customer profiles the account may act for: its own and its children's. It is empty for an account without a customer profile (e.g. a trainer-only account), and `staffProfileId` is `null` for accounts without a staff profile. `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` complete the set.
+
+Example of a session operation (the header is required):
+
+```http
+GET /api/v1/customers/{customerId}/reservations
+Authorization: Bearer <accessToken>
+```
+
+Example of a token operation (no `Authorization` header; the invitation token from the e-mail link proves the right to activate the account):
+
+```http
+POST /api/v1/auth/invitations/accept
+{ "token": "<token from the e-mail link>", "password": "..." }
+```
+
+```json
+200 OK
+{ "accessToken": "...", "refreshToken": "...", "account": { } }
+```
+
+The response has the same shape as login: the person is signed in right after activation. An unknown, expired, used or revoked token returns `422` with `"code": "INVITATION_INVALID"`.
 
 ## 6. Errors
 
@@ -116,11 +149,11 @@ Growing lists use `page` (0-based, default 0), `size` (default 20, max 100) and 
 { "items": [ ], "page": 0, "size": 20, "totalItems": 134, "totalPages": 7 }
 ```
 
-Calendar queries use a time window instead of pages: `from` and `to` (instants, half-open `[from, to)`). 
+Calendar queries use a time window instead of pages: `from` and `to` (instants, half-open `[from, to)`). Filters are query parameters named after the field; several values repeat the parameter (`status=ACTIVE&status=WAITING`).
 
-## 9. Acting for a child
+## 9. Access to customer data
 
-Every request about a customer profile names that profile in the path (`/customers/{customerId}/...`), never in a hidden header. The server allows it only if the caller owns that profile or is its active guardian; otherwise `403 ACCESS_DENIED`. The account that performs the action is always taken from the token.
+Every request about a customer profile names that profile in the path (`/customers/{customerId}/...`), never in a hidden header. The server allows it only if the caller is the profile's own account, an active guardian of the profile (a parent acting for a child), a trainer with an active assignment to that customer, or an administrator; otherwise `403 ACCESS_DENIED`. A trainer's access is limited to what the permissions allow. The account that performs the action is always taken from the token.
 
 ## 10. Files
 
@@ -198,3 +231,4 @@ PATCH /api/v1/schedule-events/{eventId}
 ```
 
 `200` returns the event with `version: 4`. If another edit happened first, the response is `409` with `"code": "VERSION_CONFLICT"`.
+
