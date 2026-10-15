@@ -116,7 +116,7 @@ Growing lists use `page` (0-based, default 0), `size` (default 20, max 100) and 
 { "items": [ ], "page": 0, "size": 20, "totalItems": 134, "totalPages": 7 }
 ```
 
-Calendar queries use a time window instead of pages: `from` and `to` (instants, half-open `[from, to)`). F
+Calendar queries use a time window instead of pages: `from` and `to` (instants, half-open `[from, to)`). 
 
 ## 9. Acting for a child
 
