@@ -1,9 +1,7 @@
 **[ZPI Studio documentation](Home)**
 
-- [Local development](Local-development)
 - [Shared context](Shared-context)
 - [AI context](AI-context)
-- [Open questions](Open-questions)
 - [Architecture decisions](ADR-decisions)
 - [Cloud Infrastructure](Infrastructure)
 
