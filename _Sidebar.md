@@ -7,7 +7,7 @@
 - [Database instructions](Database-instructions)
 - [API conventions](API-Convention)
 - [API error codes](API-Error-codes)
-- [CI/CD](CI/CD-Processes)
+- [CI/CD](CI-CD-Process)
 
 **Agents and assistants**
 
