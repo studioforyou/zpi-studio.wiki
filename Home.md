@@ -7,6 +7,9 @@ Studio management system for clients, trainers, and administrators, with mobile 
 | Topic | Read |
 | --- | --- |
 | Architecture and technology choices | [Architecture decisions](ADR-decisions) |
+| Proposed domain model and module ownership | [Domain model and modules](Domain-model-and-modules) |
+| Proposed public operations, events and dependencies | [Module contracts](Module-contracts) |
+| Proposed cross-module processes and diagrams | [Module workflows](Module-workflows) |
 | Cloud architecture and environments | [Infrastructure](Infrastructure) |
 | API contract and conventions | [API conventions](API-Convention) |
 | API error catalogue | [API error codes](API-Error-codes) |
