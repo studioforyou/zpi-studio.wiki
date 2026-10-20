@@ -3,6 +3,7 @@
 **Project documentation**
 
 - [Architecture decisions](ADR-decisions)
+- [Backend modules - working map](Backend-modules)
 - [Domain model and modules - proposal](Domain-model-and-modules)
 - [Module contracts - proposal](Module-contracts)
 - [Module workflows - proposal](Module-workflows)

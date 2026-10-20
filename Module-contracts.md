@@ -1,5 +1,7 @@
 # Module contracts
 
+**Current module map:** use [Backend modules](Backend-modules) for working boundaries, table owners, and expected collaboration. The operations, events, and dependency allowlists on this page remain exploratory examples; define concrete contracts with each use case.
+
 **Status: initial contract proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** Operation and event names below are examples for design review, not implemented Java signatures or agreed REST routes.
 
 Read first: [Domain model and modules](Domain-model-and-modules). Examples: [Module workflows](Module-workflows).

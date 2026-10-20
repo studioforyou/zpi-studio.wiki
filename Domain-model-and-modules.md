@@ -1,5 +1,7 @@
 # Domain model and modules
 
+**Current module map:** start with [Backend modules](Backend-modules) for the working responsibilities, table owners, and expected collaboration. This page remains supporting design exploration; its detailed proposals do not define approved implementation contracts.
+
 **Status: initial design proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** Publishing this page makes the proposal available for review; it does not record team approval or completed backend implementation.
 
 Read next: [Module contracts](Module-contracts) and [Module workflows](Module-workflows).

@@ -1,5 +1,7 @@
 # Module workflows
 
+**Current module map:** use [Backend modules](Backend-modules) for working boundaries, table owners, and expected collaboration. These workflows remain supporting proposals; refine their detailed behavior and contracts with the corresponding use cases.
+
 **Status: initial workflow proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** These flows specify intended responsibilities and guarantees, not completed functionality.
 
 Read first: [Domain model and modules](Domain-model-and-modules) and [Module contracts](Module-contracts).
