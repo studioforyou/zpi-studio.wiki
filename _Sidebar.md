@@ -12,7 +12,7 @@
 - [API conventions](API-Convention)
 - [API error codes](API-Error-codes)
 - [CI/CD](CI-CD-Process)
-- [Notifications] (Notifications)
+- [Notifications](Notifications)
 
 **Agents and assistants**
 
