@@ -1,83 +1,122 @@
-# Cloud infrastructure
+# Infrastruktura i środowiska
 
-The ZPI Studio backend runs on Google Cloud Platform. The whole environment is described as code with Terraform. Today only the **stage** environment exists; **prod** will be created from the same module.
+> Stan konfiguracji: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026. Opis deklaracji Terraform nie jest potwierdzeniem aktualnego stanu zasobów w konsoli GCP.
 
-In short: a Spring Boot container on **Cloud Run** talks to a **Cloud SQL (PostgreSQL)** database over a **private network**. The database has no public IP.
+## Co obecnie istnieje w repozytorium
 
-## Architecture
+Dwa warianty pracy są skonfigurowane: lokalny `dev` i chmurowy `stage`. Aplikacje klienckie nazywają drugi wariant `staging`, a backend i Terraform `stage`. To nazwy tego samego przeznaczenia, nie dodatkowe środowiska.
+
+| Element | Dev | Stage |
+|---|---|---|
+| Backend | Spring Boot na komputerze lub Compose | Cloud Run `zpi-backend-stage` |
+| PostgreSQL | obraz `postgres:18-alpine`, `zpi_studio` | Cloud SQL PostgreSQL 18, baza `zpi` |
+| Uwierzytelnianie | Firebase projektu dev | Firebase tego samego projektu GCP co backend stage |
+| Dane przykładowe | profil `dev` włącza seed | profil `stage` również włącza seed |
+| Pliki | lokalny katalog / wolumen | prywatny bucket GCS |
+| E-mail / push | rekomendowane `LOG`; opcjonalnie Brevo/FCM | `BREVO` / `FCM` |
+| Prace okresowe | lokalny scheduler zadania powiadomień | Cloud Scheduler wywołujący endpoint OIDC |
+| Panel | lokalny Vite | konfiguracja klienta do stage; hosting nie jest dostarczony |
+| Dystrybucja mobile | `flutter run` / lokalny build | brak automatycznego wydania sklepowego |
+
+Katalogu `envs/prod` ani workflow publikującego panel lub aplikację do sklepów nie ma. Produkcyjny wariant jest możliwym rozszerzeniem modułu, nie wdrożonym środowiskiem.
+
+## Topologia
 
 ```mermaid
 flowchart LR
-    app["Mobile app<br/>(Flutter)"]
-    web["Web frontend<br/>(admin panel)"]
-    tf["Terraform"]
-    state[("GCS bucket<br/>Terraform state<br/>(created manually)")]
-
-    subgraph gcp["GCP project (one per environment)"]
-        ar["Artifact Registry<br/>zpi-studio"]
-        sm["Secret Manager<br/>DB password"]
-        sa["Service account<br/>zpi-backend-ENV"]
-
-        subgraph vpc["VPC zpi-ENV"]
-            subgraph subnet["Subnet for Cloud Run"]
-                run["Cloud Run<br/>zpi-backend-ENV"]
-            end
-
-            subgraph psa["Private services range (peered to Google)"]
-                sql[("Cloud SQL<br/>PostgreSQL 17<br/>private IP only")]
-            end
-        end
-    end
-
-    app -- "HTTPS" --> run
-    web -- "HTTPS" --> run
-    ar -- "image" --> run
-    run -- "runs as" --> sa
-    sa -- "secretAccessor" --> sm
-    run -- "JDBC over SSL<br/>(Direct VPC egress)" --> sql
-    tf -- "manages" --> gcp
-    tf -- "state" --> state
+    Client["Mobile / panel administratora"] -->|HTTPS i Firebase ID token| Run["Cloud Run: backend"]
+    Client -->|logowanie| Auth["Firebase Authentication"]
+    Run -->|JWT: klucze publiczne| Auth
+    Run -->|Direct VPC egress| VPC["Prywatna VPC / podsieć"]
+    VPC -->|JDBC TLS| DB["Cloud SQL PostgreSQL 18"]
+    Run --> Files["Prywatny bucket załączników"]
+    Run --> Secrets["Secret Manager"]
+    Run --> Mail["Brevo"]
+    Run --> Push["Firebase Cloud Messaging"]
+    Scheduler["Cloud Scheduler"] -->|OIDC: konto schedulera| Run
+    Actions["GitHub Actions"] -->|WIF / krótkotrwałe poświadczenia| Registry["Artifact Registry"]
+    Registry -->|obraz oznaczony SHA| Run
 ```
 
-`ENV` is the environment name (`stage`, later `prod`).
+Strzałka do panelu oznacza korzystanie z API, nie istniejący hosting frontendu na GCP. Przeglądarka panelu używa ścieżek względnych; hosting musi zapewnić reverse proxy `/api`.
 
-## Components
+## Zasoby Terraform i granice dostępu
 
-| Component | Purpose | Notes |
-|---|---|---|
-| **Cloud Run** `zpi-backend-ENV` | Runs the backend container | Port 8080, scales 0 to 2 instances on stage, publicly reachable (the backend handles authentication) |
-| **Cloud SQL** for PostgreSQL 17 | Main database | Private IP only, SSL required, daily backups with point-in-time recovery, deletion protection on |
-| **VPC and subnet** `zpi-ENV` | Private network | Cloud Run attaches to it with Direct VPC egress, so no VPC connector is needed |
-| **Private service access** | Peering to Google-managed services | Reserved `/16` range in the VPC that gives Cloud SQL its private address. The instance runs in a Google-managed network but is reachable at an IP from this range, so it is effectively part of the same VPC |
-| **Secret Manager** | Stores the generated database password | Injected into the container as an environment variable |
-| **Service account** `zpi-backend-ENV` | Identity of the running backend | Least privilege: it can only read the database password secret |
-| **Artifact Registry** `zpi-studio` | Docker images of the backend | Cloud Run pulls the image from here |
-| **GCS bucket** for Terraform state | Remote, versioned state shared by the team | Created manually once, private, public access prevention enforced |
+Moduł `infrastructure/modules/app` jest współdzielonym stosem jednego środowiska; `envs/stage` przekazuje do niego parametry. Każde środowisko powinno mieć własny stan.
 
-## How a request is served
+| Zasób | Konkretna konfiguracja |
+|---|---|
+| Sieć | VPC bez automatycznych podsieci, podsieć Cloud Run `10.10.0.0/24` dla stage, Private Service Access do Cloud SQL |
+| Cloud SQL | PostgreSQL 18, `db-f1-micro`, `ZONAL`, prywatny adres, wymagane szyfrowane połączenia, automatyczny wzrost dysku |
+| Odtwarzanie bazy | backupy włączone, PITR włączone, ochrona przed usunięciem domyślnie włączona |
+| Cloud Run | region domyślnie `europe-central2`, minimum 0 i maksimum 2 instancje, port 8080, Direct VPC egress `PRIVATE_RANGES_ONLY` |
+| Dostęp do usługi | `INGRESS_TRAFFIC_ALL`; przy `allow_public_ingress=true` rola invoker dla `allUsers`. Dostęp biznesowy nadal sprawdza Spring Security |
+| Artefakty | repozytorium obrazów `zpi-studio`, obrazy backendu |
+| Załączniki | bucket `<project_id>-files`, `STANDARD`, uniform bucket-level access, blokada publicznego dostępu |
+| Sekrety | wygenerowane hasło DB i osobny sekret na klucz Brevo |
+| Scheduler | zadanie `zpi-notifications-stage`, domyślnie co 5 minut, strefa `Europe/Warsaw`, deadline 180 s |
+| Konto backendu | dostęp do konkretnych sekretów, Firebase Authentication Admin, nadawanie FCM, obiekty własnego bucketa |
+| Konto CI/CD | zapis do jednego Artifact Registry, wdrażanie wskazanego Cloud Run i `act as` na koncie backendu |
+| Konto schedulera | wywołanie Cloud Run; backend dodatkowo sprawdza token tego konkretnego konta |
 
-1. The mobile app or the web frontend calls the backend over HTTPS. The request lands on Cloud Run.
-2. Cloud Run starts the container as the backend service account and injects its configuration (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`). The password is read from Secret Manager.
-3. The backend connects to Cloud SQL at its private IP through the VPC, using SSL.
-4. On startup the backend applies pending Flyway migrations to the database.
+Terraform nie ustawia jawnie budżetu CPU/RAM kontenera. Dockerfile uruchamia JVM z `-XX:MaxRAMPercentage=60`; procent odnosi się do faktycznego limitu kontenera. Nie należy traktować domyślnych wartości platformy jako przyjętego profilu wydajności lub potwierdzonego limitu użytkowników.
 
-## Security decisions
+Bucket nie ma włączonego soft delete: `retention_duration_seconds=0`. Skasowanie pliku po usunięciu wiadomości nie jest odwracalne przez funkcję aplikacji. Pobieranie i autoryzacja odbywają się przez backend — klient nie dostaje publicznego ani podpisanego URL do obiektu.
 
-- **The database is not reachable from the internet.** It has no public IP. Only workloads attached to the VPC can connect.
-- **No credentials in the repository.** The database password is generated by Terraform and stored in Secret Manager. There are no service account key files.
-- **Least privilege.** The backend service account can read exactly one secret.
-- **Cloud Run is public on purpose**, because the mobile app and the web frontend have to reach it. Access control is enforced inside the backend, not by hiding the URL.
-- **Terraform state contains the generated database password**, so access to the state bucket is limited to the team.
+## Sekrety i konfiguracja procesu
 
-## Environments
+Backend dostaje połączenie JDBC przez prywatny adres z `sslmode=require`. Hasło DB i klucz Brevo pochodzą z Secret Manager, wersja `latest`. Firebase Admin SDK i klient GCS używają na Cloud Run poświadczeń przypisanego konta serwisowego; nie trzeba montować pliku klucza.
 
-| Environment | Status | Notes |
-|---|---|---|
-| `stage` | Available | Smallest database tier, single zone, 0 to 2 Cloud Run instances |
-| `prod` | Planned | Same module in a separate GCP project, with a highly available database (regional) |
+Hasło DB powstaje w Terraform i jego wartość znajduje się również w stanie. Klucz Brevo jest dodawany poza Terraform: moduł tworzy sam sekret, aby wartość klucza nie trafiła do stanu.
 
-Both environments use the same Terraform module (`infrastructure/modules/app`). Environment-specific values live in `infrastructure/envs/<env>/main.tf`, and each environment keeps its own state.
+| Zmienna | Znaczenie |
+|---|---|
+| `SPRING_PROFILES_ACTIVE` | `stage` |
+| `SPRING_DATASOURCE_*` | adres, użytkownik i hasło bazy |
+| `FIREBASE_PROJECT_ID` | projekt akceptowanych tokenów użytkowników oraz Admin SDK |
+| `MAIL_PROVIDER / MAIL_FROM / BREVO_API_KEY` | rzeczywista wysyłka zaproszeń |
+| `PUSH_PROVIDER` | `FCM` |
+| `FILE_STORAGE_PROVIDER / FILE_STORAGE_BUCKET` | `GCS` i prywatny bucket |
+| `INVITATION_LINK_BASE_URL` | adres strony akceptacji zaproszenia |
+| `JOBS_OIDC_AUDIENCE / JOBS_OIDC_SERVICE_ACCOUNT` | oczekiwany odbiorca i konto tokenu schedulera |
 
-## Running and changing the infrastructure
+Aktualny `envs/stage/main.tf` ustawia stronę zaproszenia na `http://10.0.2.2:5173/invite`, czyli lokalny panel widziany z emulatora. Nie jest to docelowy adres dla użytkowników spoza stanowiska dewelopera. Publikacja panelu wymaga zmiany tego ustawienia.
 
-See `infrastructure/README.md` in the repository for the directory layout, first-time setup of the state bucket, and the `init` / `plan` / `apply` workflow. Infrastructure changes go through a pull request like any other change.
+## Zadania okresowe
+
+Cloud Scheduler wysyła `POST /internal/jobs/notifications/run` z Google OIDC. Spring wymaga właściwego wystawcy, audience, e-maila konta serwisowego oraz `email_verified=true`. Token użytkownika Firebase nie zastępuje tego tokenu. Gdy oczekiwane audience lub konto nie są ustawione, endpoint odrzuca żądania.
+
+`NotificationJobs` kolejno wykonuje automatyczne odwoływanie zbyt mało obsadzonych zajęć, automatyczne zapisy stałych grup, przypomnienia o zajęciach i karnetach, powiadomienia o otwarciu zapisów, ponowienia dostarczeń oraz obsługę niedokończonych zdarzeń. Części są izolowane: błąd jednej jest zapisywany w logu, a kolejne nadal działają.
+
+Osobny `WaitlistOfferExpiry` ma w aplikacji timer co minutę. Cloud Run z minimum 0 instancji i CPU zależnym od obsługi żądań nie zapewnia ciągłej pracy tego timera. Operacje na zajęciach również rozliczają wygasłe oferty. Terminowego działania w zupełnie nieaktywnym studiu nie należy utożsamiać z gwarantowanym minutowym SLA. Szczegóły: [Utrzymanie](Operations) i [Ograniczenia](Limitations-and-roadmap).
+
+## Pierwsze przygotowanie stage
+
+Wymagane są Terraform `>=1.16`, Google Cloud CLI, projekt z billingiem, Firebase skonfigurowany dla tego projektu i uprawnienia do tworzenia zasobów. Plik blokady wersji providerów należy zachować; deklaracje używają `hashicorp/google ~>8.7` i `hashicorp/random ~>3.9`.
+
+Stan używa backendu GCS `studioforyou-tfstate-stage` z prefiksem `stage`. Ten bucket stanu jest założeniem inicjalizacji, a nie zasobem tworzonym przez moduł aplikacji. Dostęp do niego wymaga osobnego przygotowania.
+
+Z `infrastructure/envs/stage/`:
+
+```sh
+gcloud auth login
+gcloud auth application-default login
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+terraform plan
+```
+
+W `terraform.tfvars` trzeba uzupełnić `project_id` i zweryfikowany w Brevo `mail_from`. Na Windows kopiowanie pliku można wykonać przez `Copy-Item`.
+
+Pierwsza rewizja Cloud Run wymaga istniejącej wersji sekretu Brevo. Przy pierwszym uruchomieniu przygotowuje się sam sekret, dodaje wartość bez umieszczania jej w historii poleceń, a dopiero następnie stosuje pełny plan. Repozytorium opisuje bootstrap z `terraform apply -target=module.app.google_secret_manager_secret.brevo_api_key`; targeted apply jest wyjątkiem tej zależności startowej, nie codziennym sposobem wdrażania.
+
+`terraform apply` tworzy infrastrukturę i początkowy obraz demonstracyjny Cloud Run. Właściwy obraz aplikacji wdraża Backend CD. Moduł ignoruje późniejsze zmiany obrazu i etykiet rewizji, aby kolejne `apply` nie cofnęło wdrożenia.
+
+Po przygotowaniu odczytaj `terraform output` i skonfiguruj środowisko GitHub `stage` zgodnie z [CI/CD](CI-CD-process). Dokumentacja nie oznacza, że te operacje zostały wykonane podczas jej opracowania.
+
+## Źródła
+
+- [Moduł infrastruktury](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app), [parametry stage](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/envs/stage/main.tf).
+- [Sieć](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/network.tf), [baza](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/database.tf), [Cloud Run](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/cloud_run.tf).
+- [Tożsamości i WIF](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/iam.tf), [sekrety](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/secrets.tf), [GCS](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/storage.tf).
+- [Scheduler](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/scheduler.tf), [zadanie aplikacji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/jobs/NotificationJobs.java).

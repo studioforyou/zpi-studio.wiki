@@ -1,150 +1,128 @@
-# Notifications
+# Powiadomienia i komunikacja
 
-How the studio sends notifications to the mobile app, and how to add a new kind of notification. 
+## Wspólny model
 
-## 1. What a notification is
+Powiadomienie jest komunikatem dla **konta**, dotyczącym określonej roli i ewentualnie uczestnika. Aplikacja może pokazać je w swojej skrzynce (`IN_APP`), wysłać jako push (`PUSH`) albo użyć obu kanałów. Stan obecny uwzględnia preferencje dodane w [#310](https://github.com/studioforyou/zpi-studio/pull/310); dawny opis „każde powiadomienie zawsze jest w skrzynce” jest nieaktualny.
 
-A notification is one message for one **account**. It is always stored in the account's **in-app inbox** (`notification` table). It is also sent as a **push** (Firebase Cloud Messaging, [ADR-006](ADR-decisions)) to every device the account is signed in on.
+E-mail służy m.in. zaproszeniom do konta. Nie jest alternatywnym kanałem wszystkich typów powiadomień. SMS nie jest wdrożonym kanałem.
 
-Push is the only channel. E-mail and SMS notifications are not part of the design yet.
+## Kto i o czym jest informowany
 
-| Concept | Where | Meaning |
+- Dorosły otrzymuje komunikat na swoje konto; komunikaty dziecka trafiają do uprawnionych aktywnych opiekunów.
+- Kontekst uczestnika i roli pomaga rozróżnić np. `Klient · Zosia: …` od komunikatu trenerskiego.
+- Jedna tożsamość z rolami klienta i trenera ma oddzielne preferencje dla tych ról.
+- Odbiorcy wynikają z aktualnych relacji i danego zdarzenia, a nie z dowolnej listy wysłanej przez telefon.
+- Dla opóźnionych komunikatów o kolejce dispatcher ponownie sprawdza aktualność miejsca, odbiorcę, termin i stan zajęć.
+
+| Rodzina | Zaimplementowane typy |
+| --- | --- |
+| Zajęcia i zapisy | `CLASS_REMINDER`, `CLASS_CHANGED`, `CLASS_CANCELLED`, `CLASS_AUTO_CANCELLED`, `CLASS_BOOKING_OPENED` |
+| Lista rezerwowa | `WAITLIST_PLACE_OFFERED`, `WAITLIST_PLACE_GRANTED` |
+| Karnety | `PASS_EXPIRING`, `PASS_LAST_ENTRY_USED` |
+| Rozmowy i komunikaty | `NEW_MESSAGE`, `ANNOUNCEMENT` |
+| Nieobecności | `TIME_OFF_APPROVED`, `TIME_OFF_REJECTED`, `TIME_OFF_CANCELLED` |
+| Zastępstwa | `SUBSTITUTION_AVAILABLE`, `SUBSTITUTION_COVERED`, `SUBSTITUTION_ASSIGNED`, `SUBSTITUTION_CLAIM_REJECTED`, `SUBSTITUTION_CLOSED` |
+
+Administrator konfiguruje aktywność typów, treść szablonów i wyprzedzenia przypomnień. `ANNOUNCEMENT` bierze treść z konkretnego ogłoszenia. Placeholdery szablonów mają polskie nazwy i są ograniczone do obsługiwanych wartości; nie wykonują kodu lub dowolnych zapytań.
+
+## Preferencje użytkownika
+
+W profilu aplikacji użytkownik decyduje osobno o ekranie telefonu i skrzynce. Domyślnie oba kanały są włączone, jeśli brak nadpisania preferencji.
+
+| PUSH | IN_APP | Rezultat |
 | --- | --- | --- |
-| Type | `notification_type` row + `NotificationType` constant | What the notification is about, e.g. `CLASS_REMINDER`. |
-| Settings | Web panel: **Komunikacja → Powiadomienia** | Per type: on/off, push title and text, and reminder times for a timed type. |
-| Template | `notification_template` (channel `PUSH`, locale `pl`) | Title and text with `{{placeholders}}`, edited by the administrator. |
-| Recipient | `notification.recipient_id`, `recipient_role` | The account that gets it, and the role it concerns. |
-| Subject | `notification.subject_customer_id` | The participant it is about when that is not the recipient, e.g. a child. |
-| Device | `device_token` | An FCM token of a signed-in app. |
-| Delivery | `notification_delivery` | One row per push attempt: `SENT`, `FAILED`, `TOKEN_INVALID` or `NO_DEVICE`. |
+| Tak | Tak | Rekord przeznaczony do skrzynki i próba wysłania na urządzenia. |
+| Nie | Tak | Powiadomienie w aplikacji, bez push. |
+| Tak | Nie | Rekord techniczny potrzebny dostawie i historii administratora; niewidoczny w skrzynce użytkownika. |
+| Nie | Nie | Nowe powiadomienie danego typu/roli nie jest tworzone. |
 
-## 2. Rules
+Preferencje dotyczą pary **konto + rola + typ**. Nie są osobną konfiguracją dziecka i opiekuna dla tego samego konta. API `GET/PUT /api/v1/me/notification-preferences?role=CLIENT|TRAINER` pozwala pobrać lub zmienić obsługiwane typy.
 
-**Who gets it**
-- An adult's notification goes to their own account.
-- A child's notification goes to every active guardian.
+Globalne wyłączenie typu przez studio również blokuje tworzenie nowych powiadomień. Ponowne włączenie nie odtwarza automatycznie wszystkich wcześniej pominiętych komunikatów. Zmiana preferencji nie usuwa już zapisanej historii, a push jest sprawdzany ponownie w momencie wysyłki.
 
-**How the title shows what it concerns.** The backend adds a prefix in front of the template title:
-- A guardian (an account with children) always sees the participant's first name, also for their own classes: `Monika: …`, `Zosia: …`.
-- An account with several roles sees the role first: `Klient · Zosia: …`, `Trener: …`.
-- An account with one role and no children gets the plain title.
+Preferencje kanałów nie zastępują zgód marketingowych z modułu `documents`. Dla ogłoszenia marketingowego trzeba najpierw ustalić uprawnionych odbiorców, potem zastosować ich kanały.
 
-**Inbox per role.** The inbox shows only the active role's notifications. The unread count is per role too.
-
-**Sent once.** Every notification has a `dedup_key`, unique for its source and recipient, e.g. `CLASS_REMINDER:<reservation>:<minutes>:<account>`. A job or event that runs twice never creates or sends a notification twice.
-
-**Turned off means not created.** While the administrator has a type switched off, nothing of that type is created, also not in the inbox. Switching it on again does not send the missed ones later.
-
-**Templates use Polish placeholder names**, e.g. `{{zajęcia}}`, `{{ile przed}}`, because the studio administrator writes them, not a developer. The panel inserts placeholders with buttons, shows a preview with example values, and rejects unknown placeholders. The backend rejects them too.
-
-## 3. Two ways a notification is created
+## Od zdarzenia do urządzenia
 
 ```mermaid
-flowchart LR
-    subgraph Timed["Timed (e.g. class reminder)"]
-        CS["Cloud Scheduler, every 5 min"] -->|"POST /internal/jobs/notifications/run (OIDC)"| J["NotificationJobs"]
-        J --> R["ClassReminders: what is due now"]
-    end
-    subgraph Event["Right after an event (e.g. class cancelled)"]
-        M["Business module"] -->|"publishes domain event in its transaction"| L["communication listener (@Async, after commit)"]
-    end
-    R --> N["Notifications.notifyNow"]
-    L --> N
-    N -->|"applies settings, template, labels, dedup_key"| DB[("notification")]
-    N --> D["NotificationDispatcher"]
-    D -->|"PushSender: FCM or LOG"| P["Devices"]
-    D --> DL[("notification_delivery")]
+sequenceDiagram
+    participant B as Operacja biznesowa
+    participant D as PostgreSQL
+    participant L as Listener po commicie
+    participant N as Notifications
+    participant P as Dispatcher / FCM
+    participant M as Telefon
+    B->>D: Zapis domeny i publikacji zdarzenia
+    D-->>B: Commit
+    L->>N: Odbiorcy, typ, kontekst, dedup_key
+    N->>D: Ustawienia i preferencje, zapis/upsert
+    N->>P: Próba dostawy do aktywnych urządzeń
+    P->>M: PUSH, jeśli włączony
+    P->>D: Historia próby
+    Note over D,L: Niezakończona publikacja może zostać ponowiona
 ```
 
-### 3.1 Timed notifications: the notification job
+`Notifications` jest wspólnym wejściem dla tworzenia powiadomień. Ustawienia typu, kontekst roli/uczestnika i szablon są rozstrzygane na serwerze. Unikalny `dedup_key` ogranicza ponowne utworzenie tego samego komunikatu. Nowe wiadomości mogą aktualizować istniejącą pozycję rozmowy zamiast tworzyć osobną pozycję na każdą wiadomość; zmiana payloadu może ją ponownie oznaczyć jako nieprzeczytaną.
 
-Use this when a notification depends on **time**, e.g. "2 hours before the class".
+Rejestr Modulith i deduplikacja pomagają dokończyć operację po awarii. Nie tworzą bezwarunkowej gwarancji exactly-once delivery: FCM, kilka urządzeń i przerwanie procesu pozostają osobnymi etapami.
 
-Cloud Run scales to zero and has no CPU between requests, so the backend cannot run its own timers in the cloud. Every 5 minutes **Cloud Scheduler** calls `POST /internal/jobs/notifications/run` with a Google-signed OIDC token of the `zpi-scheduler-<env>` service account. `/internal/**` has its own security chain and accepts only that token. One run:
+**Wyjątek:** zaproszenie e-mail jest wysyłane synchronicznie przez `InvitationMailer` w transakcji zaproszenia. Błąd maila powoduje `EMAIL_NOT_SENT` i cofnięcie zapisu; nie ma identycznego przebiegu jak push po commicie.
 
-1. creates and sends what is due now (today: class reminders),
-2. retries failed pushes (after 2 minutes, at most 3 failed attempts, only within 12 hours),
-3. re-delivers domain events whose listener did not finish (older than 2 minutes).
+## Dostawa i ponowienia
 
-Each part runs independently, so one failing part does not stop the others.
+`device_token` wiąże aktywne urządzenia z kontem. Dispatcher próbuje wysyłać na aktywne tokeny, zapisując wyniki:
 
-**Lead times.** A timed type has 1 to 5 reminder times (`notification_lead_time`, 5 minutes to 14 days), set by the administrator. Defaults come from the migration. A reminder is sent in a 30-minute window after `start - lead time`, so a missed job run is caught up by the next one. It is sent only if the reservation already existed at that moment: booking 1 hour before a class does not trigger the 24-hour reminder.
+| Status | Co oznacza |
+| --- | --- |
+| `SENT` | Dostawca przyjął wiadomość; nie jest potwierdzeniem odczytania przez człowieka. |
+| `FAILED` | Błąd wysyłki, potencjalnie do ponowienia. |
+| `TOKEN_INVALID` | Token urządzenia jest nieprawidłowy; zostaje unieważniony. |
+| `NO_DEVICE` | Brak aktywnego urządzenia. |
+| `SKIPPED` | Pominięcie, np. wyłączony push lub nieaktualna oferta z kolejki. |
 
-**Locally** (Docker Compose) there is no Cloud Scheduler. `JOBS_LOCAL_SCHEDULER_ENABLED=true` runs the same job inside the backend: 1 minute after start, then every 5 minutes.
+Aktualna polityka ponowień obejmuje rekordy utworzone w ciągu ostatnich **12 godzin**, starsze niż **2 minuty**, z limitem **3 błędnych prób**. Wiek jest liczony od `created_at` aktualnej wersji powiadomienia, a nie od ostatniej próby wysyłki; nie jest to dwuminutowy backoff między próbami. Zapytanie wybiera maksymalnie 500 pozycji. `SENT`, `NO_DEVICE` lub `SKIPPED` dla aktualnej wersji powiadomienia zatrzymuje dobór do ponowień. To nie jest gwarancja ponownego wysłania na każde urządzenie, które wcześniej zawiodło.
 
-Why not a timer in the backend on Cloud Run, even with `min_instances = 1`? Without requests the instance gets no CPU, so a timer would fire late or not at all. With CPU always allocated (`cpu_idle = false`) it would work, but the instance is then billed all day. It would also run once per instance and so need a lock. Cloud Scheduler is practically free, always runs the job once, and logs every run.
+`PUSH_PROVIDER=LOG` służy do lokalnego sprawdzania generowania komunikatu. Nie dowodzi dostawy na telefon. `FCM` wymaga poprawnych credentials, konfiguracji Firebase, tokenu urządzenia i uprawnień systemowych. Dla iOS pozostaje otwarte zadanie konfiguracji Apple/APNs [#238](https://github.com/studioforyou/zpi-studio/issues/238).
 
-### 3.2 Notifications right after an event
+## Praca zależna od czasu
 
-Use this when something **happened**, e.g. a class was cancelled or a spot became free.
+`NotificationJobs.run()` wykonuje niezależne części w tej kolejności:
 
-1. The business module publishes a domain event in its own transaction (`ApplicationEventPublisher`).
-2. Spring Modulith stores the event in `event_publication` in the same transaction.
-3. A listener in `communication` runs in the background after the commit (`@Async @TransactionalEventListener`) and calls `Notifications.notifyNow`.
-4. When the listener returns, the publication is completed and removed.
+1. automatyczne odwołanie zbyt mało licznych zajęć;
+2. automatyczne zapisy członków stałych grup;
+3. przypomnienia o zajęciach;
+4. przypomnienia o wygasającym karnecie;
+5. informowanie o otwarciu zapisów;
+6. ponowienia nieudanych dostaw;
+7. ponowienie publikacji zdarzeń niezakończonych od co najmniej dwóch minut.
 
-The listener is asynchronous on purpose. The user's request has already succeeded when the change was saved, so an FCM error must not turn it into an error response. If the listener fails or the instance stops, the publication stays incomplete and the job re-delivers it. `dedup_key` stops a re-delivered event from notifying anyone twice.
+Awaria jednej części jest logowana, a pozostałe mogą się wykonać. Odpowiedź HTTP `200` joba nie znaczy, że każda jego część odniosła sukces. To **zadanie biznesowe**, nie nieszkodliwy test połączenia: ręczne uruchomienie może zmienić zapisy lub odwołać zajęcia.
 
-Edge case: if Cloud Run freezes the instance in the middle of a push, the same push can reach the phone twice. The inbox still has one notification.
+Na stage wyzwala je Cloud Scheduler co 5 minut, z Google OIDC. Lokalny scheduler wymaga osobnego włączenia. Wygaszanie ofert kolejki ma także oddzielny mechanizm czasowy; jego zachowanie przy Cloud Run bez CPU pomiędzy żądaniami opisano w [Operations](Operations). System nie obiecuje dostarczenia przypomnienia co do sekundy.
 
-The pattern is in `NotificationEventsConfiguration` (backend) and the backend README. No event-driven type is implemented yet. 
+## Skrzynka, historia administratora i przejścia
 
-## 4. Mobile app
+Skrzynka użytkownika pokazuje należne powiadomienia z `in_app=true`, najnowsze pierwsze. Umożliwia odczyt, licznik nieprzeczytanych i oznaczenie wszystkich jako przeczytane. Filtr roli może uwzględniać starsze rekordy bez przypisanej roli. Zmiana kanału nie czyści starej skrzynki.
 
-- **Device registration.** After sign-in the app asks for permission and registers its FCM token (`POST /api/v1/me/devices`). It registers again when the token changes. Before sign-out it removes the token (`DELETE /api/v1/me/devices/{token}`). A token belongs to the account that registered it last. Tokens FCM reports as invalid are revoked.
-- **Tapping a push** opens the screen for its type, based on the push `data` (`type`, `notificationId` and type-specific ids). A class reminder opens **Mój grafik** of the participant and switches to the child's profile if needed. Other types open the notifications screen. The notification is marked read.
-- **App in the foreground.** Android shows no system notification while the app is open. The app shows a snack bar with **Pokaż** instead and refreshes the inbox.
-- **Inbox.** The bell in the top right corner of the **Wiadomości** tab opens the **Powiadomienia** screen. It shows the active role's notifications, with **Oznacz wszystkie jako przeczytane** in the top right corner. The unread count is on the bell and on the tab.
-- **iOS.** The Dart code is ready, but iOS push needs a paid Apple Developer account, which the MVP does not have. Without the native setup the app silently skips registration on iOS. `mobile/README.md` lists the three steps to do after buying the account.
+Administrator ma historię wysyłek i wyników prób. Wpis techniczny lub `SENT` nie dowodzi, że odbiorca otworzył powiadomienie. Odczyt w skrzynce jest inną informacją niż przyjęcie przez FCM.
 
-## 5. How to add a new notification type
+Payload pozwala aplikacji przejść do odpowiedniej rozmowy, karnetu lub terminu. Otwarcie nie zwalnia z ponownej autoryzacji i sprawdzenia aktualnego zasobu: zajęcia lub rezerwacja mogły zostać anulowane, a przypisanie trenera zakończone.
 
-Example: `CLASS_CANCELLED`, "your class was cancelled". Do the steps in this order.
+## Jak sprawdzać ten obszar
 
-### Backend
-1. **Migration** (next free `V<n>__...sql`). Insert:
-   - the `notification_type` row (id, code, description, `is_enabled`, `default_channels = 'PUSH'`),
-   - the default `notification_template` (channel `PUSH`, locale `pl`, title and text with Polish placeholders),
-   - for a timed type, the default `notification_lead_time` rows.
-2. **`NotificationType`**: add the constant with its id, `timed` flag and placeholders. Each placeholder has a Polish name and an English description of what the backend puts there. The admin API (`GET`/`PATCH /api/v1/notification-types`) and validation pick it up automatically.
-3. **The source:**
-   - *Event type:* the business module publishes an event (a record in its public API, e.g. `scheduling.ClassCancelled`). In `communication` add a listener as in `NotificationEventsConfiguration`. It finds the recipients and calls `notifications.notifyNow(...)`.
-   - *Timed type:* add a class like `ClassReminders` that finds what is due at `now`, and call it from `NotificationJobs.run()` as its own `safely(...)` part.
-4. **Recipients:** use `CustomerProfiles.notificationRecipients(...)` for participants. It returns the adult's own account or the children's guardians, with `forChild`, `firstName` and `guardian`. Pass `subjectCustomerId` only for a child, and `subjectName` when `guardian` is true, so the title rules in section 2 apply.
-5. **`NotificationRequest`:**
-   - a `dedupKey` that starts with the type and is unique per source and recipient, e.g. `CLASS_CANCELLED:<occurrence>:<account>`,
-   - `values` for every placeholder,
-   - `data` with what the app needs to open the right screen (ids as strings),
-   - `scheduledFor` (`now` for an event).
-6. **Tests:** check the recipients and titles, that nothing is created while the type is off, and that a repeated job or event creates nothing new. See `NotificationTests` and `NotificationEventTests`.
+1. Sprawdź konto, rolę, ustawienie typu w studiu i preferencje obu kanałów.
+2. Przy lokalnym LOG zweryfikuj utworzenie rekordu i widoczność w skrzynce zgodną z `in_app`.
+3. Dla push użyj środowiska FCM i rzeczywistego aktywnego tokenu; osobno sprawdź stan foreground/background i otwarcie.
+4. Odmów uprawnienia systemowego: zapis biznesowy i skrzynka nie powinny zależeć od zgody na push.
+5. Sprawdź ponowienie zdarzenia i brak niezamierzonego dublowania; dla rozmów także aktualizację jednej pozycji.
+6. Zmień opiekę/stan rezerwacji przed retry oferty z kolejki i sprawdź, że nieaktualne zaproszenie nie zostaje wysłane.
 
-### Web panel
-7. In `web/src/shared/i18n/pl.ts`, under `communication.notifications`:
-   - `types.<CODE>`: Polish name and description,
-   - `placeholders.<CODE>.<name>`: `label` (the button), `description` (the tooltip) and `example` (the preview value).
+Przykłady danych i seedów znajdują się w [Local-development](Local-development); testy źródłowe w [Testing-and-quality](Testing-and-quality).
 
-   Without them the panel still works but shows the code and the backend's English descriptions.
+## Źródła
 
-### Mobile app
-8. In `mobile/lib/app/push/push_notifications.dart` (`open`), route the new `type` to its screen using `data`. Without it the tap opens the notifications screen. Optionally give it an icon in the inbox tile (`notifications_screen.dart`).
-
-### Docs
-9. Add the type to the table below.
-
-## 6. Notification types
-
-| Code | Kind | Recipients | Default content | Default timing | Tap opens |
-| --- | --- | --- | --- | --- | --- |
-| `CLASS_REMINDER` | Timed | Participants with an active reservation (a child's goes to the guardians) | `Przypomnienie o zajęciach` / `{{zajęcia}}: {{dzień}}, godz. {{godzina}}. Sala: {{sala}}.` | 24 h and 2 h before the start | **Mój grafik** of the participant |
-
-Placeholders of `CLASS_REMINDER`: `{{zajęcia}}` (class name), `{{dzień}}` (`dziś`, `jutro` or weekday and date), `{{godzina}}` (start time), `{{sala}}` (rooms or `studio`), `{{ile przed}}` (e.g. `2 godz.`).
-
-## 7. Environments and troubleshooting
-
-| | Local (Docker Compose) | Stage (GCP) |
-| --- | --- | --- |
-| Job trigger | `LocalNotificationScheduler` in the backend | Cloud Scheduler `zpi-notifications-stage` |
-| Push | `PUSH_PROVIDER=LOG` by default: logged only. `FCM` with the key in `./secrets/firebase-admin.json` | `PUSH_PROVIDER=FCM` with the backend's service account |
-
-- **Testing a real push locally:** set `PUSH_PROVIDER=FCM` in the root `.env`, recreate the backend container, and use an emulator image with Google Play. Sign in again so the device registers. Then put the app in the background.
-- **The notification is in the inbox but no push arrived:** look at its `notification_delivery` rows. `NO_DEVICE` means no registered token, so sign in again. `FAILED` and `TOKEN_INVALID` come with the FCM error. Locally, check that the backend is not in `LOG` mode: `docker compose logs backend | grep -i push`.
+- [Typy i szablony](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/notification).
+- [Notifications](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/notification/Notifications.java), [dispatcher i retry](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/notification/NotificationDispatcher.java).
+- [Preferencje — migracja V31](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration/V31__notification_preferences.sql).
+- [Job i scheduler lokalny](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/jobs), [Scheduler w Terraform](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/scheduler.tf).
+- [Synchroniczny mail zaproszenia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/invitation/InvitationMailer.java).

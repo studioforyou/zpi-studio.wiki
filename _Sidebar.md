@@ -1,28 +1,49 @@
-**[Home](Home)**
+**[StudioForYou — dokumentacja](Home)**
 
-**Project documentation**
+**Cel i odbiór projektu**
 
-- [Architecture decisions](ADR-decisions)
-- [Backend modules](Backend-modules)
-- [Domain model and modules - proposal](Domain-model-and-modules)
-- [Module contracts - proposal](Module-contracts)
-- [Module workflows - proposal](Module-workflows)
-- [Cloud infrastructure](Infrastructure)
-- [Database instructions](Database-instructions)
-- [API conventions](API-Convention)
-- [API error codes](API-Error-codes)
-- [CI/CD](CI-CD-Process)
-- [Notifications](Notifications)
+- [Cel i wymagania](Project-scope)
+- [Macierz wymagań](Requirements-traceability)
+- [Układ dokumentacji ZPI](ZPI-documentation-guide)
+- [Słownik pojęć](Glossary)
+- [Demonstracja produktu](Demonstration)
+- [Ograniczenia i rozwój](Limitations-and-roadmap)
 
-**Agents and assistants**
+**Jak działa aplikacja**
 
-- [Shared context](Shared-context)
-- [AI context guide](AI-context)
+- [Przepływy użytkowników](Business-workflows)
+- [Aplikacja mobilna](Mobile-application)
+- [Panel administratora](Admin-application)
+- [Raporty i rozliczenia](Reporting-and-settlements)
+- [Powiadomienia](Notifications)
 
-**Repository**
+**Projekt techniczny**
 
-- [Project](https://github.com/studioforyou/zpi-studio)
-- [Local database and migrations](https://github.com/studioforyou/zpi-studio/blob/main/README.md)
-- [Team workflow](https://github.com/studioforyou/zpi-studio/blob/main/docs/WORKFLOW.md)
-- [Naming conventions](https://github.com/studioforyou/zpi-studio/blob/main/docs/NAMING_CONVENTIONS.md)
-- [Tasks and priorities](https://github.com/studioforyou/zpi-studio/issues)
+- [Architektura](Architecture)
+- [Decyzje architektoniczne](ADR-Decisions)
+- [Moduły backendu](Backend-modules)
+- [Model domeny](Domain-model-and-modules)
+- [Model bazy danych](Database-model)
+- [Kontrakty modułów](Module-contracts)
+- [Procesy modułów](Module-workflows)
+- [Konwencje API](API-Convention)
+- [Katalog operacji API](API-catalogue)
+- [Kody błędów](API-Error-codes)
+- [Bezpieczeństwo](Security)
+
+**Uruchomienie i utrzymanie**
+
+- [Uruchomienie lokalne](Local-development)
+- [Baza, migracje i seed](Database-instructions)
+- [Infrastruktura](Infrastructure)
+- [CI/CD](CI-CD-process)
+- [Testy i jakość](Testing-and-quality)
+- [Diagnostyka i operacje](Operations)
+- [Aktualizacja dokumentacji](Documentation-maintenance)
+
+**Współpraca**
+
+- [Wspólny kontekst](Shared-context)
+- [Przewodnik kontekstu AI](AI-context)
+- [Kod źródłowy](https://github.com/studioforyou/zpi-studio)
+- [Backlog](https://github.com/studioforyou/zpi-studio/issues)

@@ -1,151 +1,113 @@
-# Module contracts
+# Kontrakty między modułami
 
-**Current module map:** use [Backend modules](Backend-modules) for working boundaries, table owners, and expected collaboration. The operations, events, and dependency allowlists on this page remain exploratory examples; define concrete contracts with each use case.
+> Kontrakty dostępne w `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Nazwy poniżej odpowiadają istniejącym typom Javy; nie są propozycją przyszłych endpointów.
 
-**Status: initial contract proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** Operation and event names below are examples for design review, not implemented Java signatures or agreed REST routes.
+Ta strona opisuje współpracę wewnątrz jednego backendu. Publiczny kontrakt modułu nie jest tym samym co jego REST API. Konwencje HTTP i kody błędów są opisane osobno: [API](API-Convention), [Błędy](API-Error-codes). Ogólna mapa zależności: [Moduły backendu](Backend-modules).
 
-Read first: [Domain model and modules](Domain-model-and-modules). Examples: [Module workflows](Module-workflows).
+## Sposoby współpracy
 
-## 1. How modules cooperate
-
-A public module operation is a Java call within the same backend. A command changes state; a query returns a small result owned by the called module. A domain event describes a completed change. REST endpoints and their errors follow [API conventions](API-Convention) and the existing [API error catalogue](API-Error-codes).
-
-Every command carries the authenticated actor context; the backend derives it from the session/token rather than trusting a caller-supplied account ID. The owning module checks access to the requested participant, staff member or record. Queries also check the caller's access. Cross-module internal calls preserve this context or use an explicitly authorized system-job context.
-
-Contracts exchange IDs, values and immutable results. They do not expose persistence entities, repositories or lazy relationships. Cross-owner foreign keys can remain in PostgreSQL; Java references use IDs instead of another module's entity.
-
-Required checks and updates use public operations in the same transaction. Notifications and other deferred effects happen after successful commit. An event is not a substitute for a required eligibility check or balance update.
-
-## 2. Public operation catalogue
-
-This is the initial list of public capabilities. Detailed fields and error names are agreed when the corresponding feature is implemented. Operations marked by their subject as later functionality are not required by the bootstrap issue.
-
-| Owner | Commands | Queries |
+| Mechanizm | Kiedy jest używany | Co wynika z wyboru |
 | --- | --- | --- |
-| `identity` | Invite/activate an account; authenticate/refresh/revoke a session; reset credentials; grant/revoke a role or override; change account status. | Current account access and permissions; account status. |
-| `customer` | Create/update a participant; establish/end guardianship or a customer-staff assignment; change interests. | Participant summary; actor authority over participant; active relationship and permitted access scope. |
-| `staff` | Update staff details/qualifications; set availability; request/decide leave or substitution. | Staff summary; qualification and working availability; substitution request state. |
-| `offering` | Define/update/archive a service or product; publish a new price variant. | Service requirements; available products/variants; a product/variant snapshot and eligible service IDs. |
-| `trainings` | Create/update a group and its membership; plan group/personal training through scheduling; update trainee card or permitted notes. | Group/member summary; training eligibility/rules; permitted trainee information. |
-| `scheduling` | Create/move/cancel an occurrence; create a series/generate occurrences; manage rooms and assignment; apply a substitution. | Timetable; occurrence snapshot; bookable occurrence locked for a transaction; resource availability. |
-| `booking` | Book/cancel a place; join/leave/promote a waitlist; mark/correct attendance; confirm/dispute/resolve/finalize a personal session; coordinate cancellation or participant-affecting edits of an occurrence; create automatic group reservations. | Participant reservations; available-place counts; event participants; cancellation preview and participation/settlement state. |
-| `membership` | Assign/activate/extend/suspend a pass; allocate/consume/release an entry; adjust a balance with a reason; define/grant/use/release/expire make-up credits. | Participant entitlements/balance/history; eligibility and settlement/make-up consequences for a supplied context. |
-| `documents` | Publish a document version; accept/revoke an acceptance or consent. | Required missing acceptances; allowed consented uses; published document versions. |
-| `communication` | Send a message/announcement; register/revoke a device token; set preferences; schedule/create/deliver/retry a notification; mark a message/notification read. | Authorized conversations/messages; notification inbox, preferences and delivery history. |
-| `payments` | Create an order; register manual payment; initiate/confirm a provider payment and deduplicate its callback. | Order/payment status; payment summaries for authorized reporting. |
-| `reporting` | None required for report queries. | Counts, attendance, revenue and resource/staff utilization, through source-module read contracts. |
-| `integrations` | Issue/revoke a private calendar feed token. | Authorized calendar feed assembled from scheduling and participation contracts. |
-| `configuration` | Update studio settings; define/version a scoped booking policy. | Studio settings; applicable policy for supplied service/group/occurrence IDs and time. |
-| `files` | Register/upload/finalize/archive a stored file through the storage adapter. | File metadata; authorized access handle after the owning business module authorizes its use. |
-| `audit` | Append a permitted change record. | Authorized audit history. |
-| `system` / `shared` | Technical operations / common technical contracts only. | Existing health/ping and API conventions as appropriate. |
+| Synchroniczne wywołanie kontraktu | Odczyt danych właściciela, walidacja lub zmiana potrzebna do zakończenia operacji. | Wyjątek może przerwać operację; kilka modułów może uczestniczyć w jednej transakcji PostgreSQL. |
+| Synchroniczny `@EventListener` | Skutki zdarzenia, które muszą powstać razem ze zmianą biznesową. | Zdarzenie nie oznacza automatycznie pracy w tle. Przykład: rozliczenie rezerwacji po odwołaniu terminu przez studio. |
+| `@TransactionalEventListener` | Czynność wykonywana po zatwierdzeniu źródłowej transakcji. | Wymaga rozróżnienia pracy w tym samym wątku i listenera oznaczonego dodatkowo `@Async`. |
+| `@Async` + `@TransactionalEventListener` | Wysyłka powiadomień po zmianie biznesowej. | Nieudana próba push nie cofa zapisu zajęć. Modulith rejestruje publikację i umożliwia ponowne dostarczenie. |
+| Port z implementacją w innym module | Użytkownik danych określa wymagany kontrakt, a dostawca go implementuje. | Unika się zależności klas w obie strony. Nie oznacza to zmiany właściciela tabeli. |
 
-## 3. Initial contracts for the first workflows
+## Katalog najważniejszych operacji
 
-### Plan a training occurrence
+Pełne sygnatury, rekordy wyników i dokumentacja Javadoc znajdują się w podlinkowanych katalogach. Poniżej są kontrakty potrzebne do zrozumienia procesów, a nie mechaniczny spis każdej publicznej klasy czy DTO.
 
-`trainings.planTraining(kind, serviceTypeId, groupId?, participantId?, time, staffIds, resourceRequests, actor)` validates the relevant group/personal rules and calls `scheduling.createOccurrence`. Scheduling owns the dated occurrence, assigned staff and resources. The result contains the occurrence ID and its time/version, not a scheduling entity.
+| Moduł / źródła | Kontrakty | Znaczenie dla innych obszarów |
+| --- | --- | --- |
+| [identity](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/identity) | `AccountLookup`, `AccountRoles`, `CurrentAccount`, `AccountStatistics` | Mapowanie tożsamości, aktywność i role konta, kontekst wywołującego oraz odczyty do raportów. `AuthenticatedAccount` przenosi dane uwierzytelnionego konta. |
+| [customer](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/customer) | `CustomerProfiles`, `StaffAssignments`, `OwnTrainees`, `TraineeAssignments`, `CustomerInterests` | Uprawnienie działania za uczestnika, profil własny/dziecka, relacje z trenerem, przypisania i zainteresowania usługami. `ProfileChangeLog` zapisuje wybrane zmiany danych w audycie. |
+| [staff](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/staff) | `StaffProfiles`, `StaffAvailability`, `TimeOffSubstitutions` | Profile kadry i kwalifikacje, dostępność oraz uzgadnianie skutków nieobecności w grafiku. |
+| [offering](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/offering) | `ServiceTypes`, `PassVariantLookup`, `PassServiceCoverage`, `PassMakeupCoverage` | Rodzaj usługi, dostępne warianty i warunki zakupu oraz zakres usług i polityka odrabiania produktu. |
+| [configuration](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/configuration) | `StudioSettings`, `BookingPolicies` | Strefa/waluta i parametry studia; rozwiązanie warstw polityki oraz wersjonowana zmiana nadpisań. Kontrakt polityki sam nie przepisuje rezerwacji. |
+| [trainings](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/trainings) | `TrainingGroups` | Bieżące grupy i członkostwa wraz z datami i horyzontem automatycznego zapisu. Zmiany publikują `GroupMembershipChanged` i `TrainingGroupChanged`. |
+| [scheduling](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling) | `GroupClassSchedule`, `GroupClassSeries`, `PersonalTrainingSchedule`, `PersonalTrainingPlanning` | Terminy dla rezerwacji, serie i wystąpienia, prywatne treningi personalne oraz kontrolowane utworzenie terminu. |
+| [scheduling](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling) | `ScheduledEvents`, `EventParticipantCounts`, `SubstitutionOffers` | Odczyty raportowe z przydziałów, sprawdzenie uprawnienia trenera do terminu, ukończenie/odwołanie; liczba zajętych miejsc; kontekst aktywnego zastępstwa do powiadomień. |
+| [booking](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking) | `Participations`, `ClassAutoCancellation`, `BookingOpenings`, `GroupAutoBooking` | Uczestnictwo i wyniki rezerwacji dla odczytów, okresowe sprawdzenie minimum uczestników, rozpoczęcie zapisów i automatyczny zapis członków stałych grup. |
+| [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `BookingEntitlements`, `MakeupEntitlements` | Sprawdzenie i zarezerwowanie finansowania, jednorazowe wykorzystanie/zwrot wejścia albo odróbki. Operacje odbywają się w transakcji koordynatora rezerwacji. |
+| [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `PersonalTrainingAccounting`, `PassPurchases` | Podgląd i wykonanie skutku odwołania/sporu oraz utworzenie i aktywacja karnetu po zakupie. |
+| [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `TraineePasses`, `TraineeMakeupCredits`, `PassUsageHistory`, `PassChangeHistory`, `PassHolders`, `PassSales`, `ExpiringPasses` | Projekcje karnetów i odróbek, historii, aktywności, sprzedaży i zbliżających się wygaśnięć. Nie dają dostępu do repozytorium JPA. |
+| [documents](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/documents) | `DocumentRequirements`, `DocumentAcceptanceStatus`, `MarketingConsents` | Brakujące wymagane zgody przy rezerwacji, stan akceptacji i odbiorcy dopuszczający komunikaty marketingowe. |
+| [communication](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication) | `PersonalAnnouncements` | Termin ostatniego ogłoszenia skierowanego indywidualnie do konta, wykorzystywany w raportowaniu klientów. |
+| [files](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/files) | `StoredFiles` | Walidacja, przechowanie, pobranie i usunięcie treści wraz z metadanymi. Uprawnienie do wiadomości ustala wywołujący obszar komunikacji. |
+| [audit](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/audit) | `AuditLog` | Dopisanie działania/różnic i odczyt historii wskazanego obiektu. Nie jest uniwersalnym automatycznym przechwyceniem każdej zmiany SQL. |
+| [shared.api](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api) | `ApiException`, `ApiProblem`, `Money`, odpowiedzi list/stron i pomocnicze typy autoryzacji | Wspólny format kontraktu technicznego; nie przechowuje wspólnej encji biznesowej wszystkich modułów. |
 
-Scheduling rejects invalid times, unavailable/unsuitable staff, resource conflicts and invalid capacities. Staff and resource checks must remain safe under competing edits. Creating a personal occurrence does not silently create a participant reservation: if the use case promises both, `booking` coordinates planning and booking in one transaction.
+`payments` i `reporting` realizują własne przypadki HTTP, korzystając z tych kontraktów. `integrations` nie ma jeszcze portów ani działającej synchronizacji kalendarza na opisanym `mainie`.
 
-### Book a place
+## Porty odwracające zależność
 
-`booking.bookPlace(participantId, occurrenceId, fundingChoice, requestKey, actor)` returns a reservation ID, state and funding summary, or a business rejection.
+Trzy ważne przykłady pokazują, dlaczego położenie interfejsu nie jest równoznaczne z położeniem danych:
 
-It uses:
+| Kontrakt | Zgłasza potrzebę | Implementuje / dostarcza dane |
+| --- | --- | --- |
+| `customer.AccountEmails` | `customer` potrzebuje kontaktu kont bez zależności zwrotnej od `identity`. | `identity`, który już zależy od `customer`. |
+| `scheduling.EventParticipantCounts` | `scheduling` musi chronić limit miejsc i powiadomić uczestników zmiany terminu. | `booking.internal.ScheduleChangesForBooking`, właściciel rezerwacji i kolejki. |
+| `staff.TimeOffSubstitutions` | `staff` prowadzi decyzję o nieobecności, potrzebując planu zajęć i zastępstw. | `scheduling.internal.TimeOffSubstitutionPlanning`, właściciel terminów i operacji zastępstw. |
 
-- `customer` for participant access and status, and `documents` for required acceptances.
-- `scheduling.lockBookableOccurrence(occurrenceId)` for the current time, kind, service/group IDs, capacity and version while holding the occurrence lock until the outer transaction ends.
-- `trainings` for applicable group/personal participation rules.
-- `configuration` for the effective policy and its reference/deadline.
-- `membership.allocateEntitlement(participantId, reservationId, serviceId, occurrenceTime, fundingChoice, requestKey)` for an entry or make-up credit.
+```mermaid
+flowchart LR
+    A[Zmiana grafiku w scheduling] --> P[Port EventParticipantCounts]
+    B[ScheduleChangesForBooking w booking] -. implementuje .-> P
+    B --> R[Rezerwacje i kolejka]
+```
 
-Booking counts its own active reservations while holding the scheduling lock, then inserts/flushes the reservation inside the uncommitted transaction before membership writes ledger or credit references to its ID. It fills the funding references from the allocation result before commit. V2 foreign keys require the reservation row to exist even within a shared transaction. Scheduling never queries `reservation` to compute capacity. Competing bookings and occurrence edits must use compatible locks; a check followed by an unguarded insert is insufficient.
+Strzałka implementacji pokazuje zależność kodu od interfejsu. W czasie wykonania grafik otrzymuje odpowiedź z implementacji `booking`; nie otwiera drugiej usługi sieciowej.
 
-Reservation, entitlement change and ledger/credit record commit or roll back together. The request key and owner-side checks make a retry return the original result or reject a duplicate without spending again. Expected rejection categories include forbidden access, inactive participant, missing acceptance, cancelled/full occurrence, duplicate booking and unsuitable/expired/exhausted entitlement. These are review categories, not new published API error codes.
+## Wymagania transakcyjne kontraktów finansowania
 
-### Preview and confirm cancellation
+Przy wywołaniu `BookingEntitlements.reserve` koordynator ma już blokadę terminu i odpowiedniej rezerwacji oraz utworzoną rezerwację w bazie. `membership` blokuje konkretny karnet, odświeża encję i dopisuje `ENTRY_RESERVED`; przypięcie karnetu do rezerwacji następuje po walidacji finansowania. Błąd na którymkolwiek kroku powoduje wycofanie całej operacji.
 
-`booking.previewCancellation(reservationId, actor)` returns the cancellation deadline, current reservation version, the exact proposed consequences for entries/credits, and a preview token identifying that proposed outcome for this actor/reservation. This supports [#95](https://github.com/studioforyou/zpi-studio/issues/95), which requires the user to see consequences before confirmation. Token storage/encoding is an implementation detail.
-
-`booking.cancelReservation(reservationId, expectedVersion, previewToken, requestKey, actor)` rechecks the current state, time and rules, compares the recomputed consequences with the approved preview, then calls the appropriate membership settlement operation and commits both changes together. If consequences changed after the preview, require a fresh preview/confirmation rather than applying a newly punitive result silently. Reservation version alone is insufficient: crossing the cancellation deadline need not change that version.
-
-Membership receives reservation IDs and explicit settlement context through membership-owned contract types. It does not import booking entities or events. Whether a timely/late cancellation returns an entry, grants a credit or forfeits an entry is a team policy decision; the contract must not grant both a return and a make-up credit by assumption.
-
-### Cancel an occurrence as the studio
-
-`booking.cancelOccurrence(occurrenceId, reason, requestKey, actor)` is the proposed coordinator for cancellation with participation consequences. It calls scheduling's cancellation operation, cancels affected booking-owned reservations and applies membership consequences in one transaction. A failure rolls back the whole operation.
-
-Scheduling still owns the event status. Its internal/public state-changing operation is used through the coordinator for an occurrence with participants. Automatic minimum-participant cancellation is also coordinated in booking because booking owns participation counts. Scheduling does not call back into booking.
-
-This is the proposed atomic behaviour for the initial design. If batch size later requires deferred settlement, the team must explicitly redesign the pending state, recovery and user-visible guarantees before implementation.
-
-The same dependency direction applies to moving an occurrence or reducing capacity when reservations exist: booking coordinates its participant/entitlement checks and scheduling's state change. Scheduling cannot read booking counts. A reduction below the active reservation count must be rejected or handled by an explicit agreed process. Effects of a new date on entitlement validity and stored cancellation terms must be designed before enabling the edit; direct scheduling edits must not bypass these checks.
-
-Cross-module commands use a consistent locking order: occurrence, affected reservations, then entitlement records, with stable ordering within a batch. Owners must not introduce a reverse lock order through a callback.
-
-### Confirm or dispute a personal session
-
-`booking.confirmPersonalSession`, `raiseTrainingDispute`, `resolveTrainingDispute` and `finalizePersonalSettlement` change booking-owned confirmation, dispute and settlement records. They use scheduling/training context and actor authority, then call membership for any final accounting change in the same transaction.
-
-Results report the confirmation/settlement state and applicable dispute deadline. Rejections include an unrelated trainer/participant, wrong training kind, invalid transition, expired dispute window and duplicate/open dispute. The window is read from configuration; the precise start and effect of early client confirmation require team agreement.
-
-## 4. Proposed dependency direction
-
-An arrow `A -> B` means **A imports/calls B's public contract, or consumes B's published event type**. It does not mean a REST request or a database foreign key. Implement only the edges a feature actually needs, using named interfaces where useful.
-
-Common technical dependencies are permitted on public `shared`, `identity` and `audit` contracts where needed. `identity` and `audit` are low-level: identity may use shared/audit, audit may use shared, and shared depends on no application module. They do not read business modules.
-
-| Module | Additional permitted dependencies |
+| Operacja | Efekt |
 | --- | --- |
-| `configuration`, `files`, `offering`, `system` | None. |
-| `staff` | `offering`, `files` |
-| `customer` | `staff`, `offering` |
-| `documents` | `customer`, `offering`, `files` |
-| `scheduling` | `staff`, `offering`, `configuration` |
-| `trainings` | `customer`, `staff`, `offering`, `documents`, `scheduling` |
-| `membership` | `customer`, `offering` |
-| `booking` | `customer`, `trainings`, `scheduling`, `membership`, `documents`, `configuration` |
-| `payments` | `customer`, `offering`, `membership` |
-| `communication` | `customer`, `staff`, `offering`, `trainings`, `scheduling`, `booking`, `membership`, `documents`, `payments`, `files`, `configuration` |
-| `reporting` | `customer`, `staff`, `offering`, `trainings`, `scheduling`, `booking`, `membership`, `payments` |
-| `integrations` | `customer`, `staff`, `scheduling`, `booking` |
+| `reserve` | Odejmuje jedno dostępne wejście albo zapisuje użycie karnetu bez limitu; powtórzenie przydziału nie zabiera drugiego wejścia. |
+| `consume` | Rozlicza istniejący przydział jako wykorzystany, bez drugiego zmniejszenia salda. |
+| `release(..., returnEntry)` | Zwraca przydzielone wejście albo rozlicza je jako wykorzystane; konsekwencję odwołania ustala koordynator. |
+| `returnForCancelledEvent` | Zwraca przydział po odwołaniu przez studio; dla danych historycznych bez przydziału może zwrócić `null`. |
+| `MakeupEntitlements.reserve/release` | Zużywa/oddaje konkretną odróbkę z kontrolą jej źródła, stanu, zakresu usług i ważności. |
+| `PersonalTrainingAccounting.preview/cancel` | Wylicza i wykonuje dokładnie zaakceptowany skutek personalnego odwołania. Zmiana skutku wymaga ponownego potwierdzenia. |
+| `PersonalTrainingAccounting.settleDispute` | Rozlicza wejście jako wykorzystane, a następnie wykonuje wybraną korektę lub przyznaje odróbkę; wynik jest odrębnym faktem decyzji. |
+| `PassPurchases.createPending/activate` | Tworzy oczekujący karnet przy zamówieniu i aktywuje go wraz z potwierdzeniem obsługiwanej płatności. |
 
-All other module dependencies are forbidden in this proposal. In particular:
+Komentarz „idempotentny” dotyczy konkretnej operacji i jej klucza. Nie oznacza, że wszystkie endpointy można ponowić z dowolnymi zmienionymi parametrami. Przykładowo ponowna zapłata już opłaconego zamówienia `MOCK` kończy się `ORDER_NOT_PAYABLE`; rozliczenia pracowników mają osobny UUID operacji i kontrolę zgodności ponowienia.
 
-- `membership` does not depend on booking, even though its ledger contains a reservation ID.
-- `offering` stores a make-up policy ID without calling membership; membership can read the offer and resolve its own policy. A foreign key can reject an invalid ID.
-- `configuration` stores scoped IDs without importing/calling the corresponding domain modules.
-- `staff` owns substitution requests; scheduling coordinates changes to event assignments through staff's public operations.
-- `trainings` does not call booking for group auto-enrolment; booking reacts to training changes and requests eligible members.
-- Business producers do not call communication/reporting/integrations. Those consumers depend on the producers' public events/read APIs.
-- `shared` contains no business repository, service locator or universal domain model.
+## Zdarzenia domenowe i ich odbiorcy
 
-## 5. Published and consumed events
-
-The following is a proposed public event catalogue. A module with no required downstream consumer does not need an event merely for symmetry. Audit is recorded through its public append operation when the business transaction needs an audit record.
-
-| Publisher | Candidate events | Consumers and purpose |
+| Zdarzenie | Wydawca | Odbiorcy i moment |
 | --- | --- | --- |
-| `identity` | `AccountActivated`, `AccountStatusChanged`, `PermissionsChanged` | `customer`/`staff` for any necessary profile-access reaction; `communication` for account messages; `reporting` for account metrics. |
-| `customer` | `ParticipantCreated`, `ParticipantProfileChanged`, `CustomerStaffAssignmentChanged` | `trainings` for relationship-sensitive views/rules; `communication` for permitted recipient context; `reporting` for customer metrics. |
-| `staff` | `StaffAvailabilityChanged`, `StaffTimeOffChanged`, `SubstitutionRequestChanged` | `scheduling` for review/reconciliation of affected assignments; `communication` for decision messages; `reporting` for staff context. |
-| `offering` | `ServiceChanged`, `PassProductChanged` | `communication`/`reporting` may use updated public context where needed; no existing purchased terms are silently overwritten. |
-| `trainings` | `TrainingGroupChanged`, `GroupMembershipChanged` | `booking` for recoverable automatic group reservations; `communication` for group recipients; `reporting` for group context. |
-| `scheduling` | `OccurrenceCreated`, `OccurrenceRescheduled`, `OccurrenceCancelled` | `booking` for planned auto-booking or reconciliation; `communication` for reminders/changes; `reporting`/`integrations` for views. Required cancellation settlement already runs in the coordinator, not in a deferred listener. |
-| `booking` | `ReservationCreated`, `ReservationCancelled`, `WaitlistPlaceGranted`, `AttendanceChanged`, `PersonalSessionConfirmed`, `TrainingDisputeResolved` | `communication` for user messages; `reporting` for participation metrics; `integrations` for personal calendar changes. Required pass accounting already completes in the originating transaction. |
-| `membership` | `PassAssigned`, `PassActivated`, `PassBalanceChanged`, `MakeupCreditChanged` | `communication` for pass messages; `reporting` for entitlement summaries; `booking` only for later explicitly designed entitlement-change reactions. |
-| `documents` | `DocumentVersionPublished`, `AcceptanceChanged` | `communication` for required reacceptance; `trainings`/`booking` for later eligibility rechecks if required. |
-| `payments` | `OrderPaid`, `PaymentFailed` | `communication` for payment status; `reporting` for revenue. Pass activation uses membership's public command in the payment-confirmation transaction. |
-| `configuration` | `StudioSettingsChanged`, `BookingPolicyChanged` | `scheduling`/`booking` for future rule evaluation and cache invalidation; `communication` where studio context changes. |
-| `files`, `audit`, `reporting`, `integrations`, `communication` | No public business event required by these first workflows. | Add a specific event only when a feature needs an identified consumer. |
+| `AccountInvited` | `identity` | `InvitationMailer`: synchronicznie w transakcji zaproszenia. Błąd e-maila zwraca `EMAIL_NOT_SENT` i wycofuje zapis zaproszenia. |
+| `ScheduleEventChanged` | `scheduling` | `booking` aktualizuje granice bezpłatnego odwołania po przesunięciu i uruchamia kolejkę po zwiększeniu limitu; synchronicznie w transakcji zmiany. |
+| `ScheduleChangesRecorded` | `scheduling` | `communication` wysyła powiadomienia na podstawie zapisanych komunikatów zmiany; po commicie. |
+| `ScheduleEventCancelled` | `scheduling` | `booking` rozlicza odwołanie przez studio w tej samej transakcji; `communication` informuje odbiorców po zatwierdzeniu. Powód odwołania rozróżnia studio, klienta i zbyt małą liczbę osób. |
+| `WaitlistPlaceAllocated` | `booking` | `communication` informuje o ofercie lub automatycznie przyznanym miejscu po commicie; przed opóźnioną wysyłką ponownie sprawdza aktualność przydziału. |
+| `GroupMembershipChanged` | `trainings` | Opuszczenie grupy usuwa jej przyszłe automatyczne miejsca w tej samej transakcji; dołączenie/włączenie zapisu uruchamia uzupełnianie po commicie. |
+| `TrainingGroupChanged` | `trainings` | `booking` uzupełnia automatyczne rezerwacje po zmianie grupy lub globalnego horyzontu. |
+| `TimeOffChanged` | `staff` | `communication` informuje trenera o decyzji po commicie. Zmiany planu zastępstw są zlecane synchronicznie przez port `TimeOffSubstitutions`, a nie przez listener tego zdarzenia. |
+| `SubstitutionOpened` | `scheduling` | `communication` ustala nadal uprawnionych i dostępnych kandydatów na podstawie bieżącego zgłoszenia, po commicie. |
+| `SubstitutionDecided` | `scheduling` | `communication` informuje zainteresowanych prowadzących o rozstrzygnięciu; po commicie. |
+| `PassLastEntryUsed` | `membership` | `communication` informuje o wykorzystaniu ostatniego dostępnego wejścia; po commicie. |
 
-Events carry the fact ID, occurrence time, relevant business IDs, correlation/request ID and any required source version. Event payloads contain the minimum necessary context; they do not include credentials or health-note content. Consumers query an authorized public projection if they need more information.
+Wewnątrz `communication` istnieją ponadto zdarzenia `MessageSent` i `AnnouncementSent`. Nie są kontraktem eksportującym implementację rozmów do wszystkich modułów. `SeriesChange` jest rekordem opisującym zmianę serii, a nie osobną kolejką zdarzeń do zewnętrznego brokera.
 
-Deferred handlers must tolerate duplicate delivery, avoid applying older state over newer changes, and be recoverable after restart. A notification uses a stable deduplication key. External delivery happens after commit, so a push failure does not undo a reservation. Persistent publication, retry jobs and failure monitoring are implementation work, not capabilities already provided by #26. No external message broker is required by this proposal.
+Modulith zapisuje publikacje dla listenerów transakcyjnych w `event_publication`. Powiadomienia korzystają również z własnych kluczy deduplikacji. Jest to mechanizm ponownego dostarczania i ograniczania duplikatów, a nie deklaracja transakcji rozproszonej z FCM czy gwarancja pojedynczego fizycznego dostarczenia push na telefon. Sposób retry i preferencje: [Powiadomienia](Notifications).
 
-## 6. Contract review checklist
+## Jak zmieniać kontrakt
 
-For each implemented operation, agree the owner, caller, actor authority, input/result, expected rejection, state transitions, transaction boundary and retry behaviour. For each event, agree its publisher, consumer, timing and recovery behaviour.
+1. Określić właściciela reguły i koordynatora całego przypadku użycia.
+2. Zdefiniować potrzebne dane wejścia/wyjścia, semantykę `null`, autoryzację, wersję, klucz ponowienia i wymagane blokady.
+3. Wybrać współpracę synchroniczną albo zdarzenie zgodnie z oczekiwaną spójnością. Skutek wymagany do powodzenia rezerwacji nie powinien zostać przypadkowo odsunięty za commit.
+4. Zmienić implementację i testy konsumentów, sprawdzić `ModuleArchitectureTest` i przypadki równoległych operacji.
+5. Uaktualnić procesy i dokumentację; kontraktu nie należy dopisywać jako wdrożonego wyłącznie dlatego, że istnieje tabela.
 
-Check the allowed-dependency graph against Spring Modulith, review that persistence touches only owned tables, and cover the feature's concurrency/failure cases with integration tests. The catalogue is refined with features while keeping approved boundaries and existing public behaviour explicit.
+## Źródła szczegółowych reguł
+
+- [Kontrakt karnetu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/BookingEntitlements.java), [kontrakt odróbki](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/MakeupEntitlements.java), [rozliczenie personalnego udziału](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/PersonalTrainingAccounting.java).
+- [Sposób liczenia zajętych miejsc i skutki przesunięcia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/ScheduleChangesForBooking.java).
+- [Synchroniczne rozliczenie odwołania przez studio](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/StudioCancellationSettlement.java), [reakcje na zmianę członkostwa](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupAutoBookingTriggers.java).
+- [Wysyłka zaproszenia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/invitation/InvitationMailer.java), [konfiguracja asynchronicznych powiadomień](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication/notification/NotificationEventsConfiguration.java).
+- [Przykłady odwróconych zależności: e-maile kont](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/customer/AccountEmails.java), [uczestnicy terminu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/EventParticipantCounts.java), [zastępstwa urlopowe](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/staff/TimeOffSubstitutions.java).

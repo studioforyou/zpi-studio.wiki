@@ -1,141 +1,181 @@
-# Module workflows
+# Procesy między modułami
 
-**Current module map:** use [Backend modules](Backend-modules) for working boundaries, table owners, and expected collaboration. These workflows remain supporting proposals; refine their detailed behavior and contracts with the corresponding use cases.
+> Przebiegi opisują `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Diagramy przedstawiają granice odpowiedzialności i najważniejsze kroki, nie każdą instrukcję SQL.
 
-**Status: initial workflow proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** These flows specify intended responsibilities and guarantees, not completed functionality.
+Punkty wejścia aplikacji i zachowanie ekranów: [Procesy użytkowników](Business-workflows). Semantyka portów: [Kontrakty](Module-contracts). Dane i ograniczenia: [Model bazy](Database-model).
 
-Read first: [Domain model and modules](Domain-model-and-modules) and [Module contracts](Module-contracts).
+## 1. Rezerwacja miejsca finansowanego karnetem lub odróbką
 
-## 1. Communication overview
-
-The diagram shows the core public-call dependencies. An arrow means the source module calls the target's public API. Technical support dependencies and later-feature modules are omitted for readability; the complete permitted list is in [Module contracts](Module-contracts).
-
-```mermaid
-flowchart TD
-    B["Booking: participation and settlement workflows"] --> T["Trainings: group and personal rules"]
-    B --> S["Scheduling: occurrences and resources"]
-    B --> M["Membership: passes and credits"]
-    B --> C["Customer: participants and access"]
-    B --> D["Documents: required acceptances"]
-    B --> F["Configuration: studio and booking policies"]
-    T --> S
-    T --> C
-    T --> D
-    T --> ST["Staff: qualifications and availability"]
-    T --> O["Offering: services and products"]
-    S --> ST
-    S --> O
-    S --> F
-    M --> C
-    M --> O
-```
-
-Communication receives completed-change events and uses public queries to prepare notifications. Reporting and integrations also obtain data through owner contracts. They do not get direct access to the producers' repositories. A diagram arrow is not a database foreign key.
-
-## 2. Create group or personal training
-
-**Coordinator:** trainings for planning the training; scheduling for storing and protecting the dated occurrence.
-
-1. The authorized trainer/admin chooses a service, training kind, time, trainer and room/resources. A fixed group can be supplied for a group occurrence.
-2. Trainings validates its group/personal rules and obtains the required offering, customer or staff information through public contracts.
-3. Trainings calls scheduling. Scheduling validates the interval, staff suitability/availability and resource capacity, then stores the occurrence with its staff/resource assignments in one transaction.
-4. The result is one occurrence ID. Both group and personal sessions use `schedule_event`; the type does not introduce a second time model.
-5. After commit, an occurrence-created event can trigger notification preparation or automatic group reservations. A group membership does not itself guarantee that a dated place has already been reserved.
-
-For a recurring series, scheduling owns the local-time recurrence rule and stable occurrence identity. It must handle retries without generating the same occurrence twice. Studio time zone is configuration; stored occurrence timestamps are UTC-aware. An individual moved occurrence keeps its original series-occurrence identity.
-
-Room overlap, staff clashes, an inactive group/service or an invalid capacity reject planning. Competing assignments must use appropriate resource/staff locking, not only a prior availability query. In V2, `event_resource.units_used = NULL` means the whole resource is occupied.
-
-If creating personal training promises an immediate participant reservation, booking is the outer coordinator: it calls `trainings.planTraining`, then its booking workflow, in one transaction. Failure to obtain an entitlement/place also rolls back creation of that personal occurrence.
-
-Moving or reducing the capacity of an already-booked occurrence needs a booking-coordinated workflow. Booking checks its own reservations and participant entitlements, while scheduling changes the event through its public API in the same transaction. A capacity reduction must not leave more active reservations than available places. The team must agree how a new date affects pass eligibility and cancellation terms before implementing that edit.
-
-## 3. Book a participant onto an occurrence
-
-**Coordinator:** booking. The account making the request may act for itself or an authorized participant such as a child.
+Koordynatorem jest `booking.internal.GroupClassBookingService`. Najpierw sprawdza prawo konta do działania za profil, a następnie blokuje termin przez `GroupClassSchedule`. Kontroluje istniejącą rezerwację, ważne oferty kolejki, politykę zapisów, dostępność miejsca, uczestnika, dokumenty i uprawnienie do finansowania.
 
 ```mermaid
 sequenceDiagram
-    participant U as Mobile or web client
-    participant B as Booking
-    participant C as Customer and Documents
-    participant S as Scheduling
-    participant T as Trainings and Configuration
-    participant M as Membership
-    participant N as Communication
-    U->>B: Book participant with request key
-    Note over B,M: One database transaction
-    B->>C: Check authority, status and required acceptances
-    C-->>B: Allowed or rejection
-    B->>S: Lock and read bookable occurrence
-    S-->>B: Time, kind, capacity, service and group IDs
-    B->>T: Check training rules and effective policy
-    T-->>B: Eligibility and cancellation terms
-    Note over B: Count own active reservations under occurrence lock
-    Note over B: Insert and flush reservation in uncommitted transaction
-    B->>M: Allocate selected entitlement for reservation ID
-    M-->>B: Entry or credit allocation result
-    Note over B,M: Fill funding references and commit all changes together
-    B-->>U: Confirm reservation
-    B--)N: ReservationCreated after commit
-    N->>N: Prepare and deliver notification with retries
+    actor U as Klient lub opiekun
+    participant B as booking
+    participant S as scheduling
+    participant M as membership
+    participant D as PostgreSQL
+    U->>B: Zarezerwuj termin dla profilu
+    B->>B: Sprawdzenie uprawnienia do profilu
+    B->>S: lock(eventId)
+    S->>D: Blokada wiersza terminu
+    B->>B: Warunki, miejsca i istniejący udział
+    B->>D: INSERT reservation bez finansowania
+    alt Karnet
+        B->>M: BookingEntitlements.reserve
+        M->>D: Blokada karnetu, saldo i ENTRY_RESERVED
+    else Odróbka
+        B->>M: MakeupEntitlements.reserve
+        M->>D: Kontrola ważności, usługi i wykorzystania
+    end
+    B->>D: Przypięcie finansowania do rezerwacji
+    B->>D: Rozwiązanie własnego wpisu kolejki, jeśli istnieje
+    D-->>B: Commit wspólnej transakcji
+    B-->>U: Rezerwacja i aktualne dane
 ```
 
-Booking owns the place count and reservation rows. Scheduling provides the locking/time/capacity contract without reading those rows. Membership owns the pass/credit eligibility check and accounting writes. The reservation records its applicable policy and free-cancellation deadline.
+Ważne własności:
 
-The transaction rolls back if any required step fails. The reservation must be inserted before ledger/credit records reference it because V2 uses immediate foreign keys; inserting it inside the transaction does not expose a partly completed booking to other requests. Two clients competing for the final place must not both succeed. A concurrent event cancellation, pass allocation or duplicate request must not leave a confirmed reservation without its required entitlement. Pass ledger/balance and make-up use are updated through membership's API in the same transaction.
+- Wstawienie rezerwacji przed przypięciem finansowania jest celowe: klucze obce i blokady karnetu nie powinny tworzyć zakleszczenia dwóch równoległych operacji.
+- Karnet z wejściami traci wejście już przy rezerwacji. Późniejsze oznaczenie udziału nie zmniejsza salda drugi raz.
+- Aktywne oferty miejsc z kolejki zajmują pojemność. Ich wygaśnięcie jest rozpatrywane przed wpuszczeniem osoby spoza kolejki.
+- Błąd finansowania wycofuje również nową rezerwację. Nie pozostaje zwykłe „nieopłacone miejsce” jako przypadkowy skutek połowy operacji.
+- Oddzielna ścieżka administratora pozwala świadomie zaakceptować wskazane problemy, w tym brak finansowania. Zapis trenera stosuje zwykłe reguły bez takich nadpisań.
 
-An attendance state such as absent is separate from cancelling the reservation. Marking absence does not silently mean the participant withdrew before the deadline.
+Źródła: [rezerwacja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupClassBookingService.java), [reguły udziału](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/ParticipationRules.java), [rezerwacja przez kadrę](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/StaffBookingService.java).
 
-## 4. Cancel a participant's reservation
+## 2. Odwołanie miejsca i awans kolejki
 
-**Coordinator:** booking. Related story: [#95](https://github.com/studioforyou/zpi-studio/issues/95).
+Odwołanie grupowej rezerwacji odbywa się w tej samej transakcji co rozliczenie zwolnionego wejścia i zagospodarowanie miejsca przez kolejkę.
 
-1. The client requests a cancellation preview. Booking checks access and combines the stored reservation deadline with the relevant membership consequences, returning a preview token that identifies the proposed outcome.
-2. The user sees whether an entry returns, is forfeited, or a make-up credit is granted, as defined by the agreed policy, and confirms that outcome.
-3. The confirmation carries that preview token. Booking starts the command transaction, uses the same occurrence-first locking order as booking, checks the reservation version and compares the recomputed time-sensitive result with the approved preview.
-4. Booking cancels its reservation and calls membership to apply the agreed consequence. Both commit together. A stale preview that changes the user's consequence requires a new preview/confirmation.
-5. After commit, communication receives the cancellation fact. A recoverable booking-owned job can offer the place to the next eligible waitlisted participant, using the same booking and funding checks as a normal booking.
+1. `booking` odczytuje identyfikator terminu, blokuje termin, a potem rezerwację.
+2. Sprawdza wersję i wcześniej zapisane warunki odwołania. Żądanie zawiera zaakceptowany skutek `expectedEntryReturned`; przy jego zmianie backend zwraca `CANCELLATION_CONSEQUENCE_CHANGED`.
+3. Rezerwacja staje się anulowana. Użyta odróbka jest oddawana tylko zgodnie z jej bieżącą ważnością i uprawnionym skutkiem.
+4. Kolejka otrzymuje wolne miejsce przed zakończeniem transakcji. Zwrot karnetu odwołującej osoby i pobranie z karnetów awansujących osób wykonywane są w kolejności identyfikatorów karnetów.
+5. W trybie natychmiastowym pierwsza uprawniona osoba dostaje rezerwację. W trybie oferty miejsce jest trzymane do `offer_expires_at`, nie dłużej niż do zamknięcia zapisów.
+6. Powiadomienie o ofercie lub przyznaniu miejsca powstaje po zatwierdzeniu transakcji.
 
-Waitlist promotion is not an unguarded insert. Queue order follows creation time and ID. Repeated processing must not create multiple active reservations or spend more than one entitlement. If a queued person is no longer eligible, their outcome and the next candidate handling need an explicit rule.
+Kolejka jest uporządkowana przez `(created_at, id)`. Osoba, która w danej chwili nie spełnia warunków, jest pomijana i zachowuje pozycję; algorytm nie obiecuje miejsca osobie z nieaktualnym karnetem kosztem reguł uczestnictwa. Potwierdzenie oferty ponownie sprawdza warunki. Wygaśnięcie i odmowa pozwalają przekazać miejsce dalej.
 
-For studio cancellation, use `booking.cancelOccurrence`: lock the occurrence, call scheduling to cancel it, cancel affected reservations, and apply membership consequences in one transaction. Scheduling continues to own the event status; booking owns the participation workflow. Notifications follow successful commit. The chosen initial guarantee is atomic cancellation and settlement, rather than settlement deferred to an unspecified event handler.
+Źródła: [odwołanie rezerwacji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupClassBookingService.java), [awans kolejki](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/WaitlistPromotion.java), [wygaszanie ofert](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/WaitlistOfferExpiry.java).
 
-## 5. Use a make-up credit
+## 3. Zmiana albo odwołanie terminu przez studio
 
-**Coordinator:** booking; **owner of the credit:** membership. Related stories: [#72](https://github.com/studioforyou/zpi-studio/issues/72), [#84](https://github.com/studioforyou/zpi-studio/issues/84), [#96](https://github.com/studioforyou/zpi-studio/issues/96).
+Zmiana godziny, sali i prowadzącego jest operacją grafiku z wersją terminu i kontrolą konfliktów. `ScheduleLocks` pobiera posortowane blokady doradcze kadry i sal przed ponownym sprawdzeniem kolizji. Gdy termin jest już zarezerwowany, potrzebne są również skutki w `booking`:
 
-1. Booking obtains the current occurrence and supplies its service/time, participant and selected credit to membership.
-2. Membership checks ownership, available status, service eligibility and expiry against the agreed basis: booking date or event date.
-3. The credit use and target reservation are stored in the same transaction. A retry or competing request cannot spend an already-used credit again.
-4. If that reservation is later cancelled, membership applies the explicitly agreed return/forfeit rule. A second cancellation must not create an endless chain of new credits by accident.
+| Zmiana | Skutek |
+| --- | --- |
+| Przesunięcie terminu | `ScheduleEventChanged` powoduje przesunięcie zapisanych terminów bezpłatnego odwołania o odpowiednią różnicę czasu; nie jest to podmiana całej polityki na dzisiejszą. |
+| Podniesienie limitu | Nowe wolne miejsca publicznych zajęć są w pierwszej kolejności przekazywane do kolejki. |
+| Obniżenie limitu | Liczba już zajętych miejsc, w tym nadal ważnych ofert kolejki, jest sprawdzana pod blokadą terminu. |
+| Zmiana sali/prowadzącego | Utrwalana jest historia zmiany i komunikaty dla zainteresowanych uczestników/kadry. |
+| Odwołanie przez studio | Rezerwacje i kolejka są zamykane, finansowanie rozliczane przez `booking`, otwarte zastępstwa zamykane. Nie promuje się kolejki odwołanych zajęć. |
 
-Granting a make-up credit and returning a normal pass entry are distinct outcomes. The team must specify the appropriate one, including studio cancellations. V2 provides unique source/use reservation references; implementation still has to guard the full state transition.
+```mermaid
+sequenceDiagram
+    actor A as Administrator
+    participant S as scheduling
+    participant B as booking
+    participant D as PostgreSQL
+    participant N as communication
+    A->>S: Odwołaj przyszły termin, wersja i powód
+    S->>D: Blokada i zapis odwołania
+    S->>B: ScheduleEventCancelled, listener synchroniczny
+    B->>D: Anulowanie udziałów i zwrot przydziałów
+    S->>D: Audyt i publikacja do listenera powiadomień
+    D-->>S: Commit
+    S-->>A: Wynik operacji
+    N->>N: Obsługa zdarzenia po commicie
+    N->>N: Powiadomienia i próby push
+```
 
-## 6. Confirm and settle a personal session
+Dla automatycznego odwołania zbyt małej grupy osobny koordynator `ClassAutoCancellation` stosuje politykę i może zostać pominięty przez `force_run` terminu lub wyłączenie reguły dla grupy. Nie należy utożsamiać wszystkich przyczyn `ScheduleEventCancelled`: odwołanie przez klienta i zbyt mała liczba uczestników mają własne ścieżki rozliczenia.
 
-**Coordinator:** booking for the participant's confirmation/dispute; **training context:** trainings; **time and assigned trainer:** scheduling.
+Źródła: [zmiana wystąpienia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/OccurrenceChanges.java), [skutki dla rezerwacji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/ScheduleChangesForBooking.java), [odwołanie przez studio](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/StudioEventCancellation.java), [rozliczenie w tej samej transakcji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/StudioCancellationSettlement.java).
 
-1. The assigned trainer records the session's occurrence/attendance through booking's public operation. Access is checked against the current event assignment and participant relationship where required.
-2. Booking records trainer/client confirmations and the configured dispute deadline. The schema provides a configurable window in studio settings, with a current default of 24 hours.
-3. During the permitted window, the participant or authorized guardian can raise a dispute. Booking owns `training_dispute` and the reservation's settlement state.
-4. On the agreed finalization condition, booking applies membership settlement and records its final state in the same transaction. A retry cannot charge the session again.
-5. An admin resolves a dispute through booking, with an explicit outcome/reason and any corresponding membership correction. Communication informs the affected people after commit.
+## 4. Trening personalny: planowanie, obecność i niezgodność
 
-The team must agree when the window starts, whether early client confirmation ends it, and the accounting consequence of each resolution. Those choices are not implied by a Java inheritance decision. Personal coaching notes and health information remain in trainings; they are not copied into settlement events or notifications.
+### Utworzenie
 
-## 7. Notify, audit and report
+`PersonalTrainingPlanningService` koordynuje jeden zapis obejmujący prywatny termin w `scheduling`, rezerwację w `booking`, finansowanie w `membership` i ewentualne rozpoczęcie współpracy klient–trener w `customer`. Doradcza blokada uczestnika serializuje równoległe próby zaplanowania go przez różnych trenerów. Grafik ponownie sprawdza prowadzącego i salę pod własnymi blokadami; kontrolowane są też konflikt planu uczestnika, dokumenty i karnet na dzień zajęć. Podgląd nie zastępuje walidacji przy zapisie.
 
-**Communication** owns message/inbox/delivery records, templates, recipient preferences and FCM tokens. It receives successful business facts, obtains necessary recipient/context summaries through public APIs, and stores a notification with a stable deduplication key. Actual sends and retries happen after the business transaction. Restart recovery and duplicate processing must be implemented before relying on deferred delivery. A push provider failure does not cancel an already-confirmed booking.
+### Potwierdzenie i rozliczenie udziału
 
-**Audit** receives a small permitted change record through its append API when a critical operation needs one. The operation and required audit record can share a transaction. Logs contain actor, action, record ID and permitted changes, not credentials or raw health content.
+Trener przypisany do terminu może oznaczać obecność od jego początku do 12 godzin po końcu. „Zajęcia odbyły się” uzupełnia nieoznaczone osoby jako obecne, zapisuje potwierdzenie trenera dla personalnego terminu i oznacza go `COMPLETED`. Pierwszy zapis obecności rozlicza zarezerwowane wejście, także przy `ABSENT`; późniejsza korekta obecny/nieobecny nie zwraca wejścia automatycznie. Administrator ma osobną wersjonowaną korektę po rozpoczęciu zajęć, z historią audytu.
 
-**Reporting** queries summaries from customer, scheduling, booking, membership and other relevant owners. It does not join their tables directly. Future performance needs can justify owned projections with a documented refresh/consistency policy.
+Klient nie musi wykonywać osobnego obowiązkowego „potwierdzenia odbycia”. Może zgłosić niezgodność po zakończeniu terminu i potwierdzeniu trenera, do upływu skonfigurowanego okna od tej chwili (domyślnie 24 godziny).
 
-**Integrations** obtains timetable and participant-reservation data through the public contracts and owns the calendar feed token. V2's calendar model is a private one-way feed; a full two-way calendar integration requires a separate decision.
+```mermaid
+flowchart TD
+    A[Termin i aktywna rezerwacja] --> B[Potwierdzenie trenera]
+    B --> C[Otwarte okno niezgodności]
+    C -->|Brak zgłoszenia i upływ okna| D[Efektywny stan FINAL]
+    C -->|Zgłoszenie klienta| E[DISPUTED i training_dispute OPEN]
+    E --> F[Decyzja administratora]
+    F --> G[UPHELD: zwrot według finansowania]
+    F --> H[UPHELD_MAKEUP: nowa odróbka]
+    F --> I[REJECTED: bez zwrotu]
+    G --> J[FINAL i zachowana historia decyzji]
+    H --> J
+    I --> J
+```
 
-## 8. Checks when turning this design into code
+Upływ okna bez sporu jest wyliczany w projekcji odczytu; nie wymaga osobnego timera przepisującego każdy rekord `OPEN` na `FINAL`. Decyzja administratora jest trwała i jednorazowa. Przy uznanym sporze sesja nadal jest rozliczona jako wykorzystana, a oddanie wejścia jest osobnym zapisem korekty. Dostępność zwrotu odróbki zależy m.in. od jej terminu ważności; nowej odróbki nie przyznaje się dowolnie dla udziału bez finansowania albo karnetu bez limitu.
 
-For each implemented workflow, test its business invariants, authorization and transaction/failure behaviour. In particular, cover competing final-place bookings, repeated commands, ledger/credit double use, event cancellation versus booking, stale cancellation previews, and repeat personal settlement where the feature exists.
+### Odwołanie przed zajęciami
 
-Retain the architecture check from #26 and extend it with the approved module dependencies. Add only the relevant contracts and packages for the feature being delivered. [Module contracts](Module-contracts) specifies direction; [Domain model and modules](Domain-model-and-modules) records ownership and open decisions.
+Klient otrzymuje konkretny skutek (`MAKEUP_GRANTED`, `MAKEUP_RETURNED`, `ENTRY_FORFEITED` lub `NO_ENTRY`) i potwierdza go z wersją oraz parametrami ważności. Terminowe odwołanie nie gwarantuje odróbki niezależnie od produktu: polityka musi ją dopuszczać i nie może być przekroczony limit. Gdy nie ma już aktywnego udziału w personalnym terminie, grafik może zostać oznaczony jako odwołany.
+
+Źródła: [planowanie personalne](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingPlanningService.java), [obecność](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/AttendanceService.java), [niezgodność i odwołanie klienta](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingService.java), [decyzja administratora](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingDisputes.java), [reguły finansowania](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/internal/DefaultPersonalTrainingAccounting.java).
+
+## 5. Stała grupa i automatyczny zapis
+
+Członkostwo jest ważne od `joined_on` do dnia poprzedzającego `left_on`. Dla aktywnej grupy i członka z włączonym `auto_book`, `GroupAutoBooking` wyszukuje terminy w horyzoncie grupy/studia i próbuje rezerwować je na pierwszym uprawnionym karnecie.
+
+- Zmiana grupy, dołączenie lub włączenie automatycznego zapisu powoduje próbę po zatwierdzeniu zmiany. Okresowe wykonanie uzupełnia brakujące miejsca.
+- Poszczególne zapisy są wykonywane w osobnych transakcjach. Brak karnetu albo pełne zajęcia jednej osoby nie są dowodem rezerwacji całej grupy.
+- Anulowanego przez uczestnika miejsca po jego dołączeniu algorytm nie tworzy ponownie przy każdym uruchomieniu.
+- Opuszczenie grupy usuwa przyszłe miejsca zapisane jako `GROUP_AUTO` i zwraca ich finansowanie w transakcji zmiany członkostwa. Miejsca zapisane inną ścieżką pozostają.
+
+Źródła: [silnik automatycznych zapisów](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupAutoBookingService.java), [wyzwalacze](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupAutoBookingTriggers.java), [członkostwo i horyzont](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/trainings/TrainingGroups.java).
+
+## 6. Nieobecność i zastępstwa
+
+Nieobecność prowadzi `staff`; operacje jej terminów i zastępstw wykonuje `scheduling` przez interfejs `TimeOffSubstitutions` zadeklarowany w `staff`.
+
+1. Podgląd zwraca zajęcia objęte okresem, ich wersje i możliwość wybrania.
+2. Wybór terminów jest zapisywany jako `time_off_substitution`, razem z odznaczonymi pozycjami. Sam wniosek `REQUESTED` nie otwiera jeszcze ofert zastępstw.
+3. Administrator zatwierdza nieobecność. Dla zaznaczonych, nadal przyszłych i prowadzonych terminów `CLASS`/`PERSONAL_TRAINING` uruchamiane są zgłoszenia.
+4. Trener może zgłosić kandydaturę. Ponownie sprawdzane są kwalifikacje, dostępność i kolizje; oryginalny prowadzący nie może przejąć własnego zastępstwa.
+5. Gdy studio wymaga decyzji, zgłoszenie ma stan `CLAIMED` do akceptacji. W przeciwnym razie kwalifikowane przejęcie zmienia przydział od razu. Administrator może też przypisać kandydata i obsłużyć wybrane zajęcia zbiorczo.
+6. Przy zapisie decyzji ponownie sprawdzane są wersje nieobecności, terminu i zgłoszenia oraz aktualna dostępność; podgląd kandydata nie jest trwałą rezerwacją jego czasu.
+
+**Odznaczone zajęcia oraz rodzaje inne niż `CLASS`/`PERSONAL_TRAINING` wymagają ręcznej decyzji.** Dotyczy to także konsultacji i warsztatów. Zatwierdzenie urlopu nie oznacza automatycznego odwołania ich ani zapewnienia im zastępcy. Zamknięcie nieobecności zamyka powiązane otwarte zgłoszenia; istniejącego, zatwierdzonego już przydziału nie należy traktować jak oczekującej kandydatury.
+
+Odrzucenie lub wycofanie kandydatury zamyka jej rekord i może utworzyć nowe otwarte zgłoszenie, zamiast usuwać historię. Przesunięcie zajęć poza okres urlopu i odwołanie terminu obsługują odpowiednie synchroniczne reakcje grafiku.
+
+Źródła: [wnioski i decyzje nieobecności](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/staff/internal/StaffTimeOff.java), [plan i zbiorcze decyzje](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/TimeOffSubstitutionPlanning.java), [pojedyncze zastępstwo](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/SubstitutionManagement.java), [kwalifikacja kandydata](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/SubstitutionEligibility.java).
+
+## 7. Zakup karnetu i symulowana płatność
+
+`payments.PassOrderService` sprawdza prawo zakupu dla profilu, akceptację warunków i wybrany początek ważności. Tworzy zamówienie z jedną pozycją i przez `PassPurchases` karnet `PENDING_PAYMENT`. Osobne `payWithMock` blokuje zamówienie, zapisuje symulowaną płatność `MOCK`, oznacza zamówienie jako opłacone i aktywuje lub planuje karnet — w jednej transakcji.
+
+Nie ma w tym przepływie strony operatora, prawdziwego obciążenia konta, potwierdzenia banku ani działającego webhooka. Dane tabeli `payment_webhook_event` nie oznaczają takiej integracji. Ponowna próba opłacenia zamówienia już po zmianie statusu jest odrzucana.
+
+Źródła: [zamówienie i MOCK](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/payments/internal/PassOrderService.java), [kontrakt tworzenia i aktywacji karnetu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/PassPurchases.java).
+
+## 8. Raport godzin a zatwierdzone rozliczenie
+
+Odczyt raportu łączy dane przez kontrakty. `scheduling.ScheduledEvents.findFinishedStaffWork` zwraca zakończone, nieodwołane zajęcia z faktyczną kadrą instancji, także konsultacje. Każda osoba prowadząca lub asystująca dostaje pełen czas tego przydziału. Sam raport nie jest zatwierdzonym zobowiązaniem do wypłaty.
+
+Przy akceptacji rozliczenia `reporting` ponownie oblicza zestawienie i porównuje odcisk danych z zaakceptowanym podglądem. Zapisuje nagłówek pracownika/miesiąca oraz pierwszą rewizję: kwotę ustaloną ręcznie, wybór uwzględnienia niepotwierdzonych godzin, snapshot raportu i autora. Późniejsze zmiany grafiku nie nadpisują tego snapshotu.
+
+Korekta dopisuje rewizję. Rejestracja wypłaty dopisuje pozycję ewidencji; jej wycofanie dopisuje pozycję odwracającą. Blokada nagłówka i `version` chronią równoległe decyzje, a `operationId` pozwala rozpoznać zgodne powtórzenie żądania. Nie można wypłacić więcej niż pozostała kwota ani skorygować należności poniżej już zarejestrowanych wypłat. Nowy snapshot może być świadomie pobrany przy korekcie; sama korekta kwoty nie musi zmieniać pierwotnego zestawienia.
+
+**Zapis wypłaty nie wysyła pieniędzy.** Nie jest to integracja księgowa ani naliczanie podatków. Ewidencja i wydruk pomagają administratorowi udokumentować ustalenia i wykonane płatności.
+
+Źródła: [godziny z przydziałów terminu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/ScheduledEvents.java), [raport godzin](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerHoursReport.java), [akceptacje, korekty i wypłaty](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerSettlements.java), [trwała ewidencja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerSettlementStore.java).
+
+## Weryfikacja procesów
+
+Źródłem przypadków regresyjnych są [testy backendu](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/test/java/studioforyou/pl/backend): rezerwacje/kolejki, obecność, odwołania personalne, spory, automatyczne grupy, nieobecności i zastępstwa, raporty i rozliczenia mają odrębne testy. Opis tych scenariuszy nie jest deklaracją, że w ramach pisania dokumentacji wykonano wszystkie testy lub akceptację na prawdziwym urządzeniu. Polecenia i aktualny zakres weryfikacji: [Testy i jakość](Testing-and-quality).

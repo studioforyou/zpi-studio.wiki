@@ -1,148 +1,134 @@
-# Domain model and modules
+# Model domenowy i pojęcia
 
-**Current module map:** start with [Backend modules](Backend-modules) for the working responsibilities, table owners, and expected collaboration. This page remains supporting design exploration; its detailed proposals do not define approved implementation contracts.
+> Opis faktycznego modelu na `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Ta strona zastępuje wcześniejszy model oznaczony jako propozycja.
 
-**Status: initial design proposal for [#3](https://github.com/studioforyou/zpi-studio/issues/3), awaiting team approval in [#31](https://github.com/studioforyou/zpi-studio/issues/31).** Publishing this page makes the proposal available for review; it does not record team approval or completed backend implementation.
+StudioForYou obsługuje jedno studio: jego ofertę, uczestników, kadrę, grafik, rezerwacje i rozliczenia. Klient i trener pracują w aplikacji mobilnej, administrator w panelu webowym. Wspólny backend podejmuje decyzje o dostępie, dostępności miejsc i skutkach finansowania zajęć.
 
-Read next: [Module contracts](Module-contracts) and [Module workflows](Module-workflows).
+## Słownik
 
-## 1. Starting point
-
-The application has one deployable Spring Boot backend using Spring Modulith and one PostgreSQL database. Flutter and React use its REST API. These technology choices are recorded in [Architecture decisions](ADR-Decisions).
-
-This proposal uses the [V2 database model at the source baseline](https://github.com/studioforyou/zpi-studio/blob/dc02250d1866a39a97826952498edce2eff1d653/backend/src/main/resources/db/migration/V2__domain_model.sql), the database diagram discussed by the team, and the feature backlog. The baseline contains 67 tables. Existing owner labels are a starting point for review.
-
-The agreed direction from the module discussion is:
-
-- Each module accesses its own tables through its own persistence code.
-- Modules cooperate through public operations and explicit events.
-- Group and personal training belong to one training module, with common concepts and rules specific to each kind.
-
-The exact boundaries, contracts and dependency lists below are proposed for team approval. Logical area names are not a requirement to create every Java package immediately. Backend boundaries may differ from mobile and web feature folders.
-
-The scope of [#26](https://github.com/studioforyou/zpi-studio/issues/26) is the technical Spring Modulith foundation and architecture verification. That skeleton uses the technical areas `configuration`, `shared` and `system`; this page describes the business design to build on that foundation.
-
-## 2. Shared vocabulary
-
-| Term | Meaning in this project |
+| Pojęcie | Znaczenie w projekcie |
 | --- | --- |
-| Account | A login identity, credentials, status, roles and permissions. |
-| Participant / customer profile | The person receiving a service. A child can be a participant without having a login account. |
-| Staff profile | A trainer, instructor, receptionist or administrator's business profile, separate from the account. |
-| Service type | An offered kind of service, such as beginner group classes or personal training. It has no specific calendar time. |
-| Training group | A continuing group and its membership, potentially attending many occurrences. |
-| Training occurrence / unit | One concrete group or personal session. Its common time and resource representation is `schedule_event`. |
-| Recurrence series | The rule generating dated occurrences, using studio-local time. An occurrence can be changed individually. |
-| Reservation | A participant's place in one occurrence. Cancellation, attendance and personal-session confirmation are distinct facts. |
-| Pass product / variant | An offer and its price, entry count and validity options. |
-| Customer pass | Entitlement assigned to a specific participant, with its own validity and balance. |
-| Make-up credit | A separately tracked right to make up a class, with its source, expiry and use. |
-| Command | A request to change something, such as `bookPlace`. It can succeed or be rejected. |
-| Query | A request for information, such as `getPassBalance`. It does not change business state. |
-| Event | A fact that has already happened, such as `ReservationCreated`. |
-| Aggregate | Objects and rules an owner keeps consistent together, such as a pass balance and its ledger changes. It need not be one table or one Java class. |
+| Konto (`account`) | Tożsamość z dostępem do systemu. Może mieć kilka ról. Login i hasło obsługuje Firebase Authentication. |
+| Profil uczestnika (`customer_profile`) | Osoba korzystająca z zajęć. To do niej przypisujemy karnety, rezerwacje, odróbki, zgody i kartę podopiecznego. Dziecko nie potrzebuje własnego konta. |
+| Profil pracownika (`staff_profile`) | Członek kadry. Przydział do terminu wskazuje ten profil, a nie konto ani rolę konta. |
+| Opieka (`guardianship`) | Powiązanie profilu dorosłego opiekuna z profilem dziecka. Uprawnienie do działania za dziecko jest sprawdzane na backendzie. |
+| Współpraca (`staff_assignment`) | Relacja uczestnika z trenerem, z zakresem, początkiem/końcem oraz osobnym oznaczeniem dostępu do danych zdrowotnych. |
+| Usługa (`service_type`) | To, jakie zajęcia studio oferuje: ich kategoria, czas, ograniczenia i zasady. Nie jest konkretnym terminem. |
+| Produkt i wariant (`pass_product`, `pass_product_variant`) | Oferta do kupienia oraz konkretny wariant liczby wejść, ważności i ceny. |
+| Karnet uczestnika (`customer_pass`) | Konkretny przydzielony lub kupiony karnet, z własną ważnością i saldem. To nie produkt katalogowy. |
+| Grupa (`training_group`) | Stały skład uczestników usługi. Członkostwo może powodować automatyczne rezerwacje w ustalonym horyzoncie. |
+| Seria (`recurrence_series`) | Reguła powtarzania terminów. Przechowuje lokalną godzinę i dni tygodnia, daty obowiązywania i domyślne przydziały. |
+| Termin / instancja zajęć (`schedule_event`) | Konkretne zajęcia w określonym czasie. Może należeć do serii i grupy; ma własny status, prowadzących i sale. |
+| Rezerwacja (`reservation`) | Udział jednej osoby w jednym terminie, wraz z finansowaniem, warunkami odwołania, obecnością i ewentualnym sporem. |
+| Odróbka (`makeup_credit`) | Pojedyncze uprawnienie do odrobienia zajęć, z terminem ważności i źródłowym karnetem. Nie jest dodatnim saldem dowolnego karnetu. |
+| Rozliczenie (`trainer_settlement`) | Miesięcznie zatwierdzona kwota i zapisane zestawienie pracy pracownika. Wypłata w systemie oznacza zapis ewidencyjny wykonanej płatności. |
 
-## 3. Proposed module catalogue
+## Konto, uczestnik i pracownik są rozdzieleni
 
-The first columns name responsibility boundaries. The last column identifies the main objects whose rules belong together. It is an initial aggregate design, not a final JPA class model.
+Jedna osoba może być trenerem oraz klientem i używać jednego loginu. Dziecko może mieć profil, karnet i rezerwacje bez loginu; opiekun działa w jego imieniu. Samo posiadanie roli `TRAINER` nie daje dostępu do wszystkich podopiecznych, a samo podanie `profileId` w żądaniu nie daje dostępu do tego profilu.
 
-| Module | Responsibility | Main objects and rules kept together |
-| --- | --- | --- |
-| `identity` | Login, invitations, account state, roles and permissions. | Account access and credentials; roles and permission assignments. |
-| `customer` | Participants, children and guardians, trainer relationships and interests. | Participant profile; guardianship; active customer-staff relationship and its history. |
-| `staff` | Staff profiles, qualifications, working availability, leave and substitution requests. | Staff profile; availability and leave; substitution request lifecycle. |
-| `offering` | Service catalogue, pass products, price variants and service eligibility definitions. | Service type; product and its variants and eligible services. |
-| `trainings` | Shared training rules, fixed groups and membership, personal coaching records. | Training group and members; trainee card; restricted health and trainer notes. |
-| `scheduling` | Dated events, recurrence, rooms, staff assignments and time/resource conflicts. | Occurrence with assigned staff/resources; series; resource capacity. |
-| `booking` | Participation, waitlists, cancellation, attendance, personal confirmation and disputes. Coordinates booking-related workflows. | Reservation; waitlist position/promotion; training dispute. |
-| `membership` | Customer passes, entry accounting, suspensions, make-up rules and credits. | Pass balance with ledger; make-up credit and its lifecycle. |
-| `documents` | Versioned documents, required acceptances and consents. | Document and published versions; participant acceptance/revocation. |
-| `communication` | Conversations, announcements, notification preferences and delivery. | Conversation and membership; message; notification and delivery attempts. |
-| `payments` | Orders, payment attempts and payment confirmation. Payment-provider integration is a later feature decision. | Order and its lines; payment attempt; deduplicated provider callback. |
-| `reporting` | Read-only business summaries assembled through owner contracts. | Report query/result; no dedicated table in V2. |
-| `integrations` | External calendar subscriptions and future external adapters. | Private calendar feed and its access token. |
-| `configuration` | Studio settings and scoped booking/cancellation policy definitions. | Studio configuration; versioned booking policy. Domain modules apply these policies. |
-| `files` | File metadata and access to stored contents in Cloud Storage. | Stored file metadata; the requesting business module controls who may access its attachment. |
-| `audit` | A common append-only record of who changed what, when and why. | Audit entry; no raw health notes in its contents. |
+```mermaid
+erDiagram
+    ACCOUNT o|--o| CUSTOMER_PROFILE : account_id
+    ACCOUNT ||--o| STAFF_PROFILE : account_id
+    ACCOUNT ||--o{ ACCOUNT_ROLE : ma
+    CUSTOMER_PROFILE ||--o{ GUARDIANSHIP : guardian_id
+    CUSTOMER_PROFILE ||--o{ GUARDIANSHIP : child_id
+    CUSTOMER_PROFILE ||--o{ STAFF_ASSIGNMENT : customer_id
+    STAFF_PROFILE ||--o{ STAFF_ASSIGNMENT : staff_id
+```
 
-`shared` contains narrowly reusable technical contracts, such as common API error types. `system` contains technical operations such as the existing ping endpoint. Neither is an owner of the business tables below.
+Role i uprawnienia należą do `identity`; uczestnicy i opieka do `customer`; profil kadry do `staff`. Szczegóły autoryzacji i informacji zdrowotnych: [Bezpieczeństwo](Security).
 
-### Training, scheduling, booking and passes
+## Oferta, uprawnienie i konkretny udział
 
-One `trainings` module covers group and personal training. The common training concept includes the service, participants' requirements and group/personal rules. This does **not** settle Java inheritance, database inheritance, or the final class hierarchy. The team can choose a shared object with special details or another simple representation during implementation.
+Katalog określa, co studio sprzedaje. Karnet zapisuje m.in. nazwę produktu, liczbę wejść, zapłaconą kwotę i własne daty ważności. Rezerwacja odwołuje się do konkretnego karnetu albo odróbki. Administracyjne zapisanie bez uprawnienia jest osobnym, świadomie potwierdzanym wyjątkiem; takich rezerwacji nie należy traktować jak zwykłego opłaconego wejścia.
 
-The boundaries are:
+```mermaid
+erDiagram
+    PASS_PRODUCT ||--o{ PASS_PRODUCT_VARIANT : warianty
+    PASS_PRODUCT ||--o{ PASS_PRODUCT_SERVICE : pokrywa
+    SERVICE_TYPE ||--o{ PASS_PRODUCT_SERVICE : usluga
+    CUSTOMER_PROFILE ||--o{ CUSTOMER_PASS : posiada
+    PASS_PRODUCT_VARIANT ||--o{ CUSTOMER_PASS : wariant_zakupu
+    CUSTOMER_PASS ||--o{ PASS_LEDGER : historia
+    CUSTOMER_PASS o|--o{ RESERVATION : customer_pass_id
+    MAKEUP_CREDIT o|--o{ RESERVATION : makeup_credit_id
+    SCHEDULE_EVENT ||--o{ RESERVATION : udzialy
+    CUSTOMER_PROFILE ||--o{ RESERVATION : uczestnik
+```
 
-- `trainings`: what training means, fixed groups and personal coaching information.
-- `scheduling`: when and where a unit happens and who runs it.
-- `booking`: who attends that unit, their participation state and confirmation/dispute.
-- `membership`: which entitlement pays for it and how entries/credits change.
+Podczas rezerwacji karnet z wejściami traci jedno dostępne wejście. Późniejsze oznaczenie obecności rozlicza je jako wykorzystane, ale **nie odejmuje go drugi raz**. Karnet bez limitu ma `entries_remaining = null`; nie jest to zerowe saldo. Operacje salda mają równoległy zapis w `pass_ledger`.
 
-Both training kinds already share `schedule_event` and `reservation` in V2. A unified module does not require another duplicate session table. A fixed-group membership is not a reservation; `booking` coordinates creating future reservations for eligible group members.
+Odróbka zachowuje powiązanie ze źródłowym karnetem. Jej termin ważności może wykraczać poza ważność tego karnetu. Przy użyciu znaczenie ma zakres usług oraz sposób sprawdzania ważności z polityki odróbek; nie wystarcza sam status `AVAILABLE`.
 
-## 4. Complete proposed ownership map
+## Grupa, seria i termin
 
-Each table appears exactly once. Names in the first column are the proposed logical owners. Counts include tables representing future features, not a promise to implement all of them in the current sprint.
+Te trzy obiekty odpowiadają na różne pytania:
 
-| Owner | Count | Tables |
-| --- | ---: | --- |
-| `configuration` | 2 | `studio`, `booking_policy` |
-| `files` | 1 | `stored_file` |
-| `identity` | 10 | `account`, `identity_link`, `local_credential`, `account_invitation`, `role`, `permission`, `role_permission`, `account_role`, `account_permission_override`, `account_status_change` |
-| `audit` | 1 | `audit_log` |
-| `customer` | 4 | `customer_profile`, `guardianship`, `staff_assignment`, `customer_interest` |
-| `staff` | 6 | `staff_profile`, `staff_qualification`, `trainer_availability`, `staff_time_off`, `substitution_request`, `staff_rate` |
-| `offering` | 4 | `service_type`, `pass_product`, `pass_product_variant`, `pass_product_service` |
-| `trainings` | 5 | `training_group`, `group_membership`, `trainee_card`, `health_note`, `trainer_note` |
-| `scheduling` | 6 | `resource`, `service_type_resource`, `recurrence_series`, `schedule_event`, `event_staff`, `event_resource` |
-| `payments` | 4 | `customer_order`, `order_item`, `payment`, `payment_webhook_event` |
-| `membership` | 5 | `makeup_policy`, `customer_pass`, `pass_suspension`, `makeup_credit`, `pass_ledger` |
-| `booking` | 3 | `reservation`, `waitlist_entry`, `training_dispute` |
-| `documents` | 4 | `document`, `document_version`, `document_service_requirement`, `document_acceptance` |
-| `communication` | 11 | `conversation`, `conversation_participant`, `message`, `message_attachment`, `announcement`, `notification_type`, `notification_template`, `notification_preference`, `notification`, `notification_delivery`, `device_token` |
-| `integrations` | 1 | `calendar_feed` |
-| **Total** | **67** | `reporting`, `shared` and `system` have no dedicated business tables in V2. |
+- **Grupa:** kto należy do stałego składu i czy ma być zapisywany automatycznie?
+- **Seria:** w jakie dni i o jakiej lokalnej godzinie mają powstawać terminy?
+- **Termin:** kiedy odbędą się te konkretne zajęcia, w jakiej sali i z kim?
 
-The only owner-label consolidation relative to V2 is `group_training` + `personal_training` into `trainings`. It is a proposal at the application boundary level; it does not edit the applied migration. All future database changes follow [Database instructions](Database-instructions).
+```mermaid
+erDiagram
+    TRAINING_GROUP ||--o{ GROUP_MEMBERSHIP : sklad
+    CUSTOMER_PROFILE ||--o{ GROUP_MEMBERSHIP : czlonek
+    SERVICE_TYPE ||--o{ TRAINING_GROUP : rodzaj
+    TRAINING_GROUP o|--o{ RECURRENCE_SERIES : harmonogram
+    RECURRENCE_SERIES o|--o{ SCHEDULE_EVENT : terminy
+    SCHEDULE_EVENT ||--o{ EVENT_STAFF : kadra
+    STAFF_PROFILE ||--o{ EVENT_STAFF : pracownik
+    SCHEDULE_EVENT ||--o{ EVENT_RESOURCE : sale
+    RESOURCE ||--o{ EVENT_RESOURCE : zasob
+```
 
-An existing foreign key remains a database consistency check. It does not grant another module permission to import the owner's entity, access its repository or join its tables. Reporting also uses public read contracts; a future reporting projection would need its own explicit ownership.
+Członkostwo w grupie nie jest rezerwacją na każdy jej termin. Automatyczny zapis uwzględnia daty członkostwa, włączone `auto_book`, horyzont grupy/studia, zasady uczestnictwa, ważne uprawnienia i już wykonane operacje. Zmiana prowadzącego pojedynczego terminu nie musi zmieniać domyślnych prowadzących całej serii. `series_original_start` identyfikuje wystąpienie także po przesunięciu jego bieżącej godziny.
 
-## 5. Internal shape and Spring Modulith
+Wspólny `schedule_event` reprezentuje `CLASS`, `WORKSHOP`, `PERSONAL_TRAINING`, `CONSULTATION` i `BLOCK`. Konsultacja dla gościa nie musi mieć profilu klienta ani rezerwacji. Blokada czasu/sali nie jest udziałem klienta i nie powinna zwiększać raportowanych godzin zajęć.
 
-A module exposes a small set of commands, queries, value/result types and events. Inside it are application services coordinating work, business objects/rules, and persistence or external-service adapters. These are components within the module, not separate deployable services.
+## Statusy, które nie oznaczają tego samego
 
-Public module contracts are Java calls inside the backend. REST endpoints are the contract with Flutter and React; they are described by the existing [API conventions](API-Convention). Database entities are not either public contract.
-
-When translating approved boundaries into code:
-
-1. Add the packages needed by the next feature under the application base package.
-2. Expose only the intended API, using the module base package or named interfaces; keep persistence and implementation internal.
-3. Declare allowed dependencies and extend the architecture test from #26.
-4. Test owner rules and the cross-module workflows being implemented.
-
-The Modulith dependency test checks Java boundaries and cycles. Persistence ownership also needs repository/query review and appropriate integration tests. One shared database does not enforce those application rules automatically.
-
-## 6. Decisions still required
-
-| Topic | Review position |
+| Obiekt / pole | Wartości i interpretacja |
 | --- | --- |
-| Module granularity | Approve the catalogue and ownership map, including whether some small areas should share a module. |
-| Training representation | Approve one training boundary for both kinds; leave inheritance/class mapping to implementation. |
-| Booking policies | Keep storage in `configuration` for this proposal. It takes IDs/context and must not call back into training or scheduling. Revisit ownership only explicitly. |
-| Pass accounting | Define when an entry is held, consumed, returned, forfeited or exchanged for a make-up credit; define pass selection and activation. |
-| Policy snapshots | V2 stores the reservation cancellation deadline and some purchased-pass values. Full historical service/make-up rules are not completely snapshotted; decide the required persistence before relying on it. |
-| Personal confirmation | Agree the dispute-window start, effect of client confirmation, final settlement and admin resolution. `studio.pt_dispute_window_hours` is configurable. |
-| Changes to booked occurrences | Agree how moving a session affects existing entitlements and cancellation deadlines, and how capacity changes account for existing reservations. |
-| Automatic rules | Agree cancellation and make-up consequences, auto-booking horizon and minimum-participant behaviour before their features. |
-| Later features | Confirm scope of online payments, calendar integration and staff rates. `staff_rate` is explicitly a draft in V2. |
-| Event reliability | Choose recoverable publication/retry handling before introducing deferred work that must survive restart. #26 does not configure this. |
+| Karnet | `PENDING_PAYMENT`, `SCHEDULED`, `ACTIVE`, `SUSPENDED`, `EXPIRED`, `CANCELLED`. Dostępność zależy również od dat i zawieszeń. |
+| Termin | `SCHEDULED`, `COMPLETED`, `CANCELLED`. Upłynięcie czasu samo nie jest dowodem potwierdzenia odbycia. |
+| Rezerwacja | `ACTIVE` albo `CANCELLED`. Aktywna rezerwacja historycznego terminu może oznaczać obecność lub nieobecność. |
+| Obecność | `UNMARKED`, `PRESENT`, `ABSENT`; osobna od statusu rezerwacji. `ABSENT` nie jest odwołaniem. |
+| Rozliczenie treningu personalnego | `OPEN`, `DISPUTED`, `FINAL`. To rozliczenie udziału/wejścia, a nie wypłata wynagrodzenia pracownika. |
+| Kolejka | Oczekiwanie lub czasowa oferta miejsca; dopiero rezerwacja daje udział. Oferta zajmuje miejsce na czas jej potwierdzenia. |
+| Rozliczenie miesięczne | `UNPAID`, `PARTIAL`, `PAID`, wyliczane z zatwierdzonej kwoty i ewidencji wypłat. |
 
-ADR-006 already chooses backend authentication and authorization, with Firebase used only for FCM. The conditional Firebase-auth comments and `identity_link` table in V2 are legacy schema options, not a reopened authentication decision. Any cleanup requires a later migration.
+Nie należy wyprowadzać obecności wyłącznie z tego, że termin już minął. W części raportów brak oznaczenia jest domyślnie liczony jako udział i zarazem ujawniany jako `unmarked`; raport godzin osobno wskazuje terminy bez potwierdzenia `COMPLETED`. Definicje poszczególnych wskaźników są na stronie [Raporty i rozliczenia](Reporting-and-settlements).
 
-## 7. Review and delivery
+## Reguły odwołania i potwierdzania
 
-Use [#3](https://github.com/studioforyou/zpi-studio/issues/3) for this documented design and [#31](https://github.com/studioforyou/zpi-studio/issues/31) for team approval. A document publication alone does not close either issue.
+Polityki rezerwacji mają poziomy studio → usługa → grupa → konkretny termin. `null` w polu oznacza dziedziczenie. Dla rezerwacji zapisywany jest termin bezpłatnego odwołania oraz istotne flagi warunków; późniejsza zmiana konfiguracji nie powinna być mylona z ponownym zatwierdzeniem już zapisanych warunków.
 
-Approval review should confirm responsibilities, the complete ownership map, public operations/events, workflow consistency and the dependency direction. Implementation details can remain open; unresolved decisions that change boundaries or the meaning of an imminent operation must be resolved first.
+Odwołanie grupowego miejsca może zwrócić wejście lub je rozliczyć jako wykorzystane. Trening personalny ma osobny model skutków: przy odwołaniu zachowującym uprawnienie może powstać odróbka albo wrócić użyta odróbka, a po terminie wejście może przepaść. Dokładny skutek jest liczony na backendzie i potwierdzany przez klienta wraz z wersją rezerwacji. Nie istnieje jedna zasada „każde odwołanie oddaje wejście”.
 
-Start with contracts needed for accounts, the pass catalogue, group occurrences, booking and the timetable in the current feature work. Add personal-specific workflows, make-up rules and other extensions with their features. Sprint dates and assignments stay on [ZPI Backlog](https://github.com/orgs/studioforyou/projects/3), avoiding a second schedule in the Wiki.
+Trener oznacza obecność i potwierdza odbycie treningu. Dla personalnego udziału klient może zgłosić niezgodność w oknie `studio.pt_dispute_window_hours`, domyślnie 24 godziny od potwierdzenia trenera, po zakończeniu terminu. Administrator rozstrzyga spór. Pole `client_confirmed_at` w bazie nie jest dowodem istnienia odrębnego, obowiązkowego przycisku potwierdzenia po stronie klienta; obecny przepływ opiera się na zgłoszeniu niezgodności.
+
+## Dane bieżące, historia i zapisane zestawienia
+
+Projekt używa kilku celowo odrębnych mechanizmów:
+
+| Mechanizm | Do czego służy |
+| --- | --- |
+| Bieżące rekordy | Aktualny status, saldo, obsada i warunki operacji. |
+| `pass_ledger` | Wyjaśnienie zmian wejść i ważności karnetu. |
+| `audit_log` | Historia wybranych działań i ich autorów, np. obecności lub zmiany terminu. Nie rejestruje automatycznie każdej kolumny każdej tabeli. |
+| `schedule_change_notice` | Zmiana grafiku zapamiętana dla konkretnego odbiorcy, z możliwością zamknięcia komunikatu. |
+| `event_publication` | Trwałość dostarczenia zdarzeń do listenerów; nie jest ogólną historią aktywności użytkowników. |
+| `trainer_settlement_revision.snapshot` | Zestawienie godzin zapisane przy zatwierdzeniu rozliczenia. Zmiana grafiku nie nadpisuje starej akceptacji. |
+
+To nie jest system event sourcing. Historyczne rekordy utworzone przed dodaniem danego audytu mogą nie mieć kompletnego ciągu zmian.
+
+## Źródła
+
+- [Schemat bazowy V2](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration/V2__domain_model.sql) oraz [dalsze migracje](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration).
+- [Uprawnienia do rezerwacji i rozliczenie wejścia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/BookingEntitlements.java), [implementacja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/internal/PassBookingEntitlements.java).
+- [Stałe grupy i daty członkostwa](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/trainings/TrainingGroups.java).
+- [Odwołanie i okno niezgodności treningu personalnego](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingService.java).
+- [Oznaczanie obecności](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/AttendanceService.java), [godziny kadry z faktycznych przydziałów](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/ScheduledEvents.java).
+- [Utrwalone rozliczenia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerSettlements.java).

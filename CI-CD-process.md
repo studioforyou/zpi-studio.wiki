@@ -1,76 +1,105 @@
-## CI/CD
+# CI/CD i sposób wydawania zmian
 
-CI/CD runs on GitHub Actions. Workflows live in [`.github/workflows/`](../.github/workflows). The repository is a monorepo, so every workflow has a path filter and **does not run when its folder is untouched**.
+> Stan: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026.
 
-## Overview
+Repozytorium ma cztery workflow GitHub Actions. Trzy weryfikują PR-y, jeden publikuje backend na stage. Testowanie, zbudowanie artefaktu i wdrożenie są oddzielnymi czynnościami.
 
-| Workflow | File | Runs when | What it does |
-| --- | --- | --- | --- |
-| Backend CI | `backend-ci.yml` | Pull request touching `backend/**` | Tests and a Docker build check |
-| Backend CD | `backend-cd.yml` | Push to `main` touching `backend/**` | Builds and pushes the image, deploys it to Cloud Run (stage) |
-| Mobile CI | `mobile-ci.yml` | Pull request to `main` touching `mobile/**` | Format, analysis and tests |
-| Web CI | `web-ci.yml` | Pull request to `main` touching `web/**` | Format, lint, typecheck, tests and build |
-| Infrastructure | none yet | planned | See [Infrastructure](#infrastructure-not-automated-yet) |
+## Rzeczywiste bramki CI
 
-Each workflow also runs when its own file changes, so a change to a pipeline is tested by the PR that makes it. A new run on the same branch cancels the previous CI run (`concurrency`).
+| Workflow | Kiedy się uruchamia | Kroki | Czego nie robi |
+|---|---|---|---|
+| Backend CI | PR zmieniający `backend/**` albo sam `backend-ci.yml` | Sprawdzenie numeracji migracji/seedów względem gałęzi bazowej; Temurin 21; `./mvnw -B verify` z Testcontainers; sprawdzenie `docker build` | Nie wdraża backendu |
+| Mobile CI | PR do `main` ze zmianą `mobile/**` albo `mobile-ci.yml` | Flutter 3.47.7; `flutter pub get`; kontrola formatu; `flutter analyze`; `flutter test` | Nie buduje APK/AAB/IPA i nie publikuje w sklepach |
+| Web CI | PR do `main` ze zmianą `web/**` albo `web-ci.yml` | Node z `web/.nvmrc`; `npm ci`; Prettier; oxlint; TypeScript; Vitest; bundle Vite staging | Nie hostuje panelu i nie wysyła bundla |
+| Backend CD | push na `main` ze zmianą `backend/**` albo `backend-cd.yml` | WIF; budowanie obrazu; push do Artifact Registry; nowa rewizja Cloud Run stage | Nie wdraża Terraform ani osobnego środowiska prod |
 
-## Continuous integration (pull requests)
+Każdy workflow CI anuluje wcześniejszy przebieg tego samego PR-a po nowszym pushu. Backend CD ma jedną grupę współbieżności i `cancel-in-progress: false`, więc nie przerywa bieżącego wdrożenia kolejnym pushem.
 
-### Backend CI (`backend-test`)
+Filtry ścieżek mają znaczenie: zmiana tylko głównego Compose, skryptów, dokumentacji lub Terraform nie jest automatycznie pełnym uruchomieniem wszystkich kontroli. W tym commicie nie ma osobnego workflow Terraform, skanowania bezpieczeństwa, testów wydajności ani harmonogramu nocnych testów E2E. Takie kontrole trzeba dobrać do zmiany i wykonać osobno.
 
-Compiles the backend and runs all tests against a real PostgreSQL started in a container, so database migrations and schema validation are checked too. It also builds the Docker image to catch a broken image before it reaches `main`. The image is not pushed.
+## Od zadania do scalonej zmiany
 
-### Mobile CI (`check`)
+Zespół pracuje na chronionym `main` i krótkich gałęziach zadaniowych. Zgodnie z [workflow zespołu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/WORKFLOW.md) PR powinien mieć spełniony zakres, odpowiednie kontrole i co najmniej jedno zatwierdzające review, a scalanie odbywa się przez squash. Format nazw określają [konwencje](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/NAMING_CONVENTIONS.md).
 
-Installs dependencies with the Flutter version from [mobile/README.md](../mobile/README.md), then checks formatting, runs static analysis and runs the tests. There is no build in CI.
+Same pliki workflow nie ustawiają ochrony gałęzi, obowiązkowych reviewerów ani wymaganych checks. Ich wymuszenie należy sprawdzić w konfiguracji GitHub; deklaracja DoD nie jest dowodem ustawienia reguły platformy.
 
-### Web CI (`check`)
+```mermaid
+flowchart LR
+    Issue["Issue i kryteria akceptacji"] --> Branch["Gałąź z aktualnego maina"]
+    Branch --> PR["Pull request"]
+    PR --> CI["Kontrole właściwe dla zmiany"]
+    PR --> Review["Review zespołu"]
+    CI --> Merge["Squash do main"]
+    Review --> Merge
+    Merge --> Backend{"Zmiana backendu?"}
+    Backend -->|tak| Deploy["Backend CD → stage"]
+    Backend -->|nie| NoDeploy["Brak automatycznej publikacji klientów"]
+    Deploy --> Acceptance["Sprawdzenie integracji na stage"]
+```
 
-Installs dependencies with the Node version from [`web/.nvmrc`](../web/.nvmrc), then checks formatting, lints, type-checks, runs the tests and builds the app. The build result is not published, and no environment values are needed for it.
+Dockerfile backendu wykonuje pakowanie z `-DskipTests`. To poprawia czas budowy obrazu, ale oznacza, że sam sukces `docker build` nie zastępuje testów Maven; w Backend CI te testy są osobnym, wcześniejszym krokiem.
 
-### Required checks
+## Jak działa Backend CD
 
-The jobs `backend-test` (Backend CI) and `check` (Mobile CI and Web CI) can be set as required status checks in a branch ruleset for `main`, so a PR cannot be merged until they pass.
+1. Checkout commita na `main`.
+2. Pobranie krótkotrwałych poświadczeń Google przez Workload Identity Federation.
+3. Konfiguracja Docker dla `<region>-docker.pkg.dev`.
+4. Budowa obrazu `<region>-docker.pkg.dev/<project_id>/zpi-studio/backend:<github.sha>` i dodatkowego tagu `latest`.
+5. Wysłanie tagów do Artifact Registry.
+6. Wdrożenie obrazu z konkretnym SHA do `zpi-backend-<GCP_ENV>`.
+7. Uruchomienie aplikacji w nowej rewizji, w tym migracji Flyway.
 
-A workflow skipped by its path filter never reports a status, so a required check stays "Pending" on a PR that does not touch that folder. Make a check required only after solving this, for example with an always-triggered workflow that skips its jobs when nothing relevant changed.
+`latest` jest etykietą pomocniczą. Do identyfikacji wdrożenia, diagnozy i powrotu do wcześniejszego obrazu należy używać SHA lub nazwy rewizji.
 
-## Continuous deployment (merge to `main`)
+CD nie wykonuje samodzielnie całego zestawu testów przed deployem. Oczekuje, że poprawność została sprawdzona przed scaleniem. Nie ma w nim dodatkowego automatycznego testu scenariuszy biznesowych po wdrożeniu; wykonuje go zespół zgodnie z [planem testów](Testing-and-quality).
 
-### Backend CD
+## Konfiguracja GitHub i GCP
 
-Runs after a merge that touches `backend/**`, in the GitHub environment `stage`. It authenticates to Google Cloud without a key (Workload Identity Federation, as the `zpi-cicd-stage` service account), builds the backend image, pushes it to Artifact Registry tagged with the commit SHA and `latest`, and deploys that image to the Cloud Run service `zpi-backend-stage`. Only the image changes. The rest of the service configuration stays as Terraform set it.
+Workflow używa środowiska GitHub `stage`. Wymaga pięciu zmiennych:
 
-The mobile and web apps have no delivery pipeline yet.
-
-## Authentication and permissions
-
-- The service account `zpi-cicd-<env>`, the workload identity pool and its provider are defined in [`infrastructure/modules/app/iam.tf`](../infrastructure/modules/app/iam.tf).
-- The provider only accepts tokens from this repository on `refs/heads/main`. The CI workflows do not authenticate to Google Cloud, so pull requests never get cloud access.
-- The service account can push images to the `zpi-studio` repository, deploy a new revision of the backend Cloud Run service, and act as the backend runtime service account (required by Cloud Run for a deploy). It has no other permissions.
-- New permissions for future pipelines are added to the same service account in `iam.tf`.
-
-## GitHub configuration
-
-**Environment `stage`** (Settings → Environments), with these variables. They are not secrets.
-
-| Variable | Value |
-| --- | --- |
-| `GCP_PROJECT_ID` | ID of the stage project |
-| `GCP_REGION` | `europe-central2` |
+| Zmienna GitHub | Wartość / pochodzenie |
+|---|---|
+| `GCP_PROJECT_ID` | projekt GCP dla stage |
+| `GCP_REGION` | region środowiska, domyślnie `europe-central2` w Terraform |
 | `GCP_ENV` | `stage` |
-| `GCP_SERVICE_ACCOUNT` | `terraform output cicd_service_account` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `terraform output github_workload_identity_provider` |
+| `GCP_SERVICE_ACCOUNT` | e-mail konta CI/CD, output `cicd_service_account` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | pełna nazwa providera WIF, output `github_workload_identity_provider` |
 
-The service account and provider come from `terraform apply` in [`infrastructure/envs/stage`](../infrastructure/README.md), so apply it before the first delivery run.
+Terraform tworzy pulę i provider WIF, konto CI/CD i jego uprawnienia. Provider akceptuje tylko wskazane repozytorium oraz `refs/heads/main`. GitHub musi mieć `id-token: write`; CD ma to uprawnienie. Nie jest potrzebny długowieczny plik klucza konta CI w sekretach GitHub.
 
-**Branch ruleset for `main`:** require a pull request and the status checks above.
+Konto CI może publikować obrazy do wskazanego Artifact Registry, wdrażać konkretną usługę Cloud Run i działać jako przypisane jej konto backendu. Konto aplikacji ma odrębne uprawnienia do bazy, Firebase, sekretów i załączników. [Infrastruktura](Infrastructure) opisuje ten podział.
 
-## Infrastructure (not automated yet)
+## Co aktualizuje Terraform, a co workflow
 
-There is no pipeline for [`infrastructure/`](../infrastructure/README.md). Terraform is run manually (`terraform plan` and `apply` from a developer machine).
+| Obszar | Właściciel konfiguracji |
+|---|---|
+| Sieć, Cloud SQL, konta IAM, sekrety, bucket, Scheduler | Terraform |
+| Środowisko, połączenia i podstawowy szkielet Cloud Run | Terraform |
+| Obraz nowej rewizji backendu | Backend CD |
+| Kod aplikacji i migracje | Repozytorium aplikacji |
+| Zmienne środowiska GitHub `stage` | Konfiguracja GitHub utrzymywana przez zespół |
+| Wartość klucza Brevo | Secret Manager, dodawana poza stanem Terraform |
+| Hosting panelu i dystrybucja sklepowa mobile | Nie są jeszcze objęte workflow tego commita |
 
-A pipeline is planned: `terraform validate` and `plan` on pull requests, and `apply` after a merge to `main`, with an additional approval before `apply`.
+Terraform ignoruje zmiany obrazu, etykiet rewizji oraz pól klienta dopisywanych przez mechanizm wdrożenia. Dzięki temu zwykłe `terraform apply` nie powinno przywrócić początkowego obrazu demonstracyjnego.
 
-## Adding another environment (prod)
+## Wdrożenie i powrót do wcześniejszej wersji
 
-Create a second GitHub environment with its own variables and call the infrastructure module for the new project. Resource names derive from the environment name (`zpi-cicd-prod`, `github-prod`), so no names clash. A delivery job for prod then targets that environment.
+Przed scaleniem migracji sprawdź jej zgodność z poprzednią aplikacją. Flyway nie cofa schematu po zmianie ruchu na starszą rewizję Cloud Run.
+
+Jeśli nowa rewizja działa źle:
+
+1. Ustal SHA, nazwę nowej i ostatniej poprawnej rewizji, błąd oraz wpływ na użytkowników.
+2. Sprawdź, czy stary kod może pracować na aktualnym schemacie i danych.
+3. Po decyzji osoby utrzymującej środowisko skieruj ruch na wskazaną poprawną rewizję; komenda i kontrola są w [runbooku](Operations).
+4. Potwierdź healthcheck, logowanie i scenariusz, który zawiódł.
+5. Przygotuj naprawę w repozytorium; sam routing ruchu nie zmienia gałęzi `main` ani SQL bazy.
+
+Repozytorium nie dostarcza automatycznego rollbacku migracji, odtwarzania bazy ani procesu wydania produkcyjnego. Takiego kroku nie należy opisywać jako wykonującego się po każdym błędzie pipeline.
+
+## Źródła
+
+- [Backend CI](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/.github/workflows/backend-ci.yml), [Backend CD](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/.github/workflows/backend-cd.yml).
+- [Mobile CI](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/.github/workflows/mobile-ci.yml), [Web CI](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/.github/workflows/web-ci.yml).
+- [Dockerfile](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/Dockerfile), [IAM / WIF](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/iam.tf).
+- [Definicja ukończenia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/DoD.md), [przebiegi Actions](https://github.com/studioforyou/zpi-studio/actions).

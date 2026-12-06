@@ -1,105 +1,118 @@
-# StudioForYou Database
+# Baza danych, migracje i dane testowe
 
-```
-zpi-studio
-├── 1  Database (PostgreSQL in Docker Compose)
-│   ├── 1.1  Setup and startup
-│   └── 1.2  Connecting to the database
-└── 2  Database migrations (Flyway)
-    ├── 2.1  Where migrations live
-    ├── 2.2  Naming convention
-    ├── 2.3  Rules
-    ├── 2.4  Checking the state
-    └── 2.5  Resetting the local database
-```
+> Stan: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026.
 
-## 1 &nbsp; &nbsp; Database (PostgreSQL in Docker Compose)
+Ta strona opisuje pracę z bazą. Struktura danych, relacje i właściciele tabel są na stronach [Model bazy](Database-model) i [Moduły backendu](Backend-modules).
 
-### 1.1 &nbsp; &nbsp; Setup and startup
+## Połączenia i trwałość danych
 
-Docker must be installed and running (Docker Desktop on Windows/macOS).
+| Środowisko / klient | Host i port | Baza / użytkownik | Sposób uwierzytelnienia |
+|---|---|---|---|
+| Program na komputerze dewelopera | `localhost:5432` | `zpi_studio` / `LOCAL_DB_USER` | `LOCAL_DB_PASSWORD` z lokalnego `.env` |
+| Backend w Compose | `postgres:5432` | `zpi_studio` / `LOCAL_DB_USER` | zmienne kontenera |
+| Backend w IDE | `localhost:5432` | `zpi_studio` lub świadomie wybrana inna baza | `SPRING_DATASOURCE_*` procesu Java |
+| Backend stage | prywatny adres Cloud SQL, `5432` | `zpi` / `zpi_app` | hasło z Secret Manager; JDBC `sslmode=require` |
 
-1. Copy the example environment file:
+W repozytorium lokalnie i na stage używany jest PostgreSQL 18. Testy integracyjne tworzą własny kontener `postgres:18-alpine` i nie korzystają z lokalnej bazy studia.
 
-```
-cp .env.example .env
-```
+Compose montuje `postgres_data` do `/var/lib/postgresql`. Zmiana hasła w `.env` nie zmienia automatycznie hasła już zainicjalizowanego klastra: zmienne `POSTGRES_*` obrazu inicjalizują nowy katalog danych. Nie usuwaj wolumenu tylko dlatego, że zmieniła się konfiguracja klienta.
 
-   and change `LOCAL_DB_USER` / `LOCAL_DB_PASSWORD` in it if needed (in Windows `cmd`, use `copy .env.example .env`).
+Cloud SQL nie ma publicznego IPv4. Sam adres `db_private_ip` z Terraform nie zapewnia dostępu z laptopa; połączenie wymaga drogi do prywatnej sieci i odpowiednich uprawnień. Repozytorium nie dostarcza VPN ani bastionu. Sposób dostępu do stage trzeba uzgodnić z osobą utrzymującą środowisko.
 
-2. Start the local database with one command:
+## Odpowiedzialność Flyway i JPA
 
-```
-docker compose up -d postgres
-```
+- Flyway wykonuje SQL przy starcie backendu.
+- `spring.jpa.hibernate.ddl-auto=validate` sprawdza zgodność encji ze schematem. Hibernate nie tworzy i nie aktualizuje tabel.
+- Wersjonowane pliki `backend/src/main/resources/db/migration/V…__….sql` tworzą schemat, ograniczenia i dane słownikowe.
+- Flyway przechowuje wykonanie i sumy kontrolne w `flyway_schema_history`.
+- `V1` jest jedynie migracją kontrolną z komentarzem do schematu. Model bazowy pochodzi z `V2`, a kolejne pliki rozwijają go; sam `V2` nie opisuje obecnej bazy.
+- Profil `seed` dodaje do lokalizacji Flyway `db/seed`. Grupy profili `dev` i `stage` automatycznie go włączają. Pozostałe profile, np. `prod`, nie dodają tych danych przez obecną konfigurację grup.
 
-The database starts on port `5432` (database `zpi_studio`). Data is kept in the `postgres_data` volume, so it survives container restarts.
+Backend uruchamia migracje zanim zacznie przyjmować żądania. Błąd SQL, konflikt numerów albo niezgodna suma kontrolna zatrzymają start; „kontener uruchomiony” nie oznacza jeszcze gotowego API.
 
-Stopping the database **and removing containers, networks, volumes, and images created by 'up'**:
+## Zasady zmiany schematu
 
-```
-docker compose down
-```
+1. Pobierz aktualny `main` i sprawdź nowe migracje w otwartych PR-ach.
+2. Dodaj następny wolny numer `V<liczba>__opis_po_angielsku.sql`. Nie modyfikuj już wdrożonej migracji wersjonowanej.
+3. Umieść zmianę przy właścicielu danych. Nowa tabela nie uprawnia innych modułów do bezpośredniego używania jej repozytorium.
+4. Sprawdź migrację na pustej bazie i aktualizację bazy z poprzedniej wersji. Uwzględnij dane historyczne, wartości `NULL`, ograniczenia i uzupełnienie istniejących wierszy.
+5. Uruchom kontrolę numeracji i testy używające zmienionych danych. Opisz wpływ na aktualizację i powrót do starszej aplikacji w PR-ze.
+6. Zaktualizuj [model bazy](Database-model) i mapę właścicieli, jeśli zmieniła się struktura.
 
-### 1.2 &nbsp; &nbsp; Connecting to the database
-
-The backend talks to the database on its own, and the schema changes only through Flyway migrations (see below). A direct connection is for looking at the database: checking what a migration created, inspecting or fixing local data, and trying out SQL before it goes into a migration or a seed script. **Do not change the schema by hand**.
-
-1. From the container (nothing to install):
-
-```
-docker exec -it zpi_postgres psql -U zpi_user -d zpi_studio
+```sh
+git fetch origin main
+python scripts/check_db_numbering.py --base origin/main
 ```
 
-2. From the host (requires a local `psql` client):
+Na opisanym commicie są **31 migracji wersjonowanych, ostatnia `V32`, oraz 32 pliki seeda, ostatni seed `35`**. Historyczne luki numerów nie są błędem. Skrypt wymaga poprawnych, unikalnych nazw, a dla plików dodawanych względem wskazanej bazy — kontynuacji numeracji bez nowej luki. Nie wykrywa natomiast błędnego biznesowo SQL, niezgodności aktualizacji danych ani wszystkich problemów współbieżności.
 
-```
-psql -h localhost -p 5432 -U zpi_user -d zpi_studio
-```
+Nazwa seeda ma format `R__seed_<NN>_<opis>.sql` z dwucyfrowym numerem. Migracje mają format `V<liczba>__<opis>.sql`. Te wzorce mają znaczenie: niepoprawnie nazwany plik może zostać pominięty przez Flyway.
 
-3. From a GUI client (IntelliJ IDEA Database tool, DBeaver, pgAdmin): host `localhost`, port `5432`, database `zpi_studio`, user and password as `LOCAL_DB_USER` / `LOCAL_DB_PASSWORD` in `.env`.
+## Seed: co robi i czego nie robi
 
-The commands above use the default user `zpi_user`; if you changed `LOCAL_DB_USER`, use your value. The password is `LOCAL_DB_PASSWORD` from `.env`.
+Po migracjach wersjonowanych Flyway uruchamia migracje powtarzalne `R__seed_…`. Przy kolejnych startach wracają te, których suma kontrolna się zmieniła. Dlatego kod seeda musi świadomie rozpoznawać własne przykłady, unikać duplikatów i zachowywać zmiany wykonane przez testera.
 
-## 2 &nbsp; &nbsp; Database migrations (Flyway)
+Seed dostarcza m.in.:
 
-The database schema is managed only by Flyway. The backend applies pending migrations automatically on startup, before Hibernate starts. Hibernate runs with `ddl-auto: validate`, so it never changes the schema; it only checks that entities match the tables.
+| Obszar | Przykłady |
+|---|---|
+| Tożsamość i oferta | Konta o różnych statusach, role, uczestnicy i dzieci, trenerzy, usługi i karnety |
+| Grafik i rezerwacje | Zajęcia o różnych pojemnościach, terminy równoległe, rezerwacje i kolejka |
+| Personalne | Pakiety, potwierdzenia, odwołania, odróbki i niezgodności |
+| Organizacja pracy | Dostępność, nieobecności, zastępstwa, konsultacje i historia zmian |
+| Komunikacja | Rozmowy, ogłoszenia, typy powiadomień i preferencje |
+| Raportowanie | Historia aktywności, sprzedaży, godzin instruktorów i rozliczenia z wpisami wypłat |
 
-### 2.1 &nbsp; &nbsp; Where migrations live
+Pełne przeznaczenie każdego zestawu opisuje [README seeda](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/seed/README.md). Nie powielamy w Wiki wszystkich identyfikatorów fixture'ów.
 
-```
-backend/src/main/resources/db/migration/
-```
+Wiele terminów jest liczonych względem tygodnia pierwszego wykonania seeda. Restart backendu nie przesuwa ich w przyszłość, nie odnawia ważności karnetów i nie cofa anulowanych rezerwacji. Brak „dzisiejszych” przykładów na starej bazie nie oznacza automatycznie błędu funkcji.
 
-### 2.2 &nbsp; &nbsp; Naming convention
+Seed tworzy rekordy aplikacji w PostgreSQL. **Nie tworzy kont i haseł w Firebase Authentication.** Dane logowania muszą istnieć w tym samym projekcie Firebase co konfiguracja klienta i backendu. [Uruchomienie lokalne](Local-development) opisuje założenie własnego konta.
 
-`V<version>__<description>.sql`, with **two** underscores between the version and the description, for example:
+## Sprawdzenie stanu
 
-```
-V1__init.sql
-V2__create_core_schema.sql
-V3__add_phone_to_account.sql
-```
-
-Versions are plain consecutive numbers. **Before adding a migration, check that the next number is not already taken on `main` or on another open branch.**
-
-### 2.3 &nbsp; &nbsp; Rules
-
-1. Every schema change is a new migration file. Never change the schema by hand or through Hibernate.
-2. Never edit a migration that has already been applied to a shared environment, not even its comments: Flyway stores a checksum of every applied file and the backend will refuse to start. Fix mistakes with a new migration.
-3. **All migrations are reviewed by the database owner (@krzysieknosek).**
-
-### 2.4 &nbsp; &nbsp; Checking the state
-
-```
-docker exec -it zpi_postgres psql -U zpi_user -d zpi_studio -c "select version, description, success from flyway_schema_history"
+```sh
+docker compose exec postgres psql -U YOUR_LOCAL_DB_USER -d zpi_studio
 ```
 
-### 2.5 &nbsp; &nbsp; Resetting the local database
+Przydatne zapytania tylko do odczytu:
 
-If a local-only migration was changed, or the local database is in an unknown state, start from an empty database (this deletes all local data):
+```sql
+SELECT installed_rank, version, description, type, success, installed_on
+FROM flyway_schema_history
+ORDER BY installed_rank;
 
+SELECT current_database(), current_user, version();
 ```
-docker compose down -v
-docker compose up -d --build
+
+Do zwykłego przeglądania użyj klienta PostgreSQL z parametrami z tabeli połączeń. Nie edytuj ręcznie sald, rezerwacji i rozliczeń, aby zasymulować działanie aplikacji: ich spójność zależy od powiązanych wpisów księgi, historii i wersji.
+
+## Osobna baza do demonstracji
+
+Dla świeżych dat lub eksperymentu utwórz osobną bazę zamiast resetować używaną przez innych:
+
+```sh
+docker compose exec postgres createdb -U YOUR_LOCAL_DB_USER zpi_studio_demo
 ```
+
+Następnie uruchom backend z `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/zpi_studio_demo` i profilem `dev`, np. w IDE. Domyślna usługa Compose ma nazwę bazy wpisaną wprost w `docker-compose.yml`, więc samo dodanie takiej zmiennej do `.env` nie zmieni jej celu. Nie uruchamiaj obu backendów na tym samym porcie.
+
+## Kopia i odtworzenie
+
+Lokalną kopię można wykonać bez przekierowywania binarnego pliku przez starszy PowerShell:
+
+```sh
+docker compose exec postgres pg_dump -U YOUR_LOCAL_DB_USER -d zpi_studio -Fc -f /tmp/zpi_studio.dump
+docker compose cp postgres:/tmp/zpi_studio.dump ./zpi_studio.dump
+```
+
+Kopia zawiera dane kont, uczestników i historię; przechowuj ją jak dane aplikacji. Do prób odtwarzania przeznacz nową bazę. Nie kieruj `pg_restore --clean` na wspólną bazę. Wydanie aplikacji cofnięte na starszy obraz nie cofa automatycznie migracji Flyway.
+
+Cloud SQL ma w Terraform włączone backupy i PITR. Nie zastępuje to próby odtworzenia ani kopii plików w GCS i tożsamości Firebase. Procedura dla stage jest opisana w [utrzymaniu](Operations).
+
+## Źródła
+
+- [Konfiguracja Flyway/JPA/profili](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/application.yml), [profil seed](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/application-seed.yml).
+- [Migracje](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration), [seed](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/seed).
+- [Kontrola numeracji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/scripts/check_db_numbering.py), [Testcontainers](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/test/java/studioforyou/pl/backend/TestcontainersConfiguration.java).
+- [Compose](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docker-compose.yml), [Cloud SQL](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/infrastructure/modules/app/database.tf).

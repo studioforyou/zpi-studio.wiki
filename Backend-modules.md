@@ -1,103 +1,95 @@
-# Backend modules
+# Moduły backendu
 
-This page describes the backend modules, their responsibilities, owned database tables, and collaboration across the application's full functional scope.
+> Stan implementacji: `main`, commit [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r.
 
-## 1. Main assumptions
+Backend jest jednym procesem Spring Boot i korzysta z jednej bazy PostgreSQL. Spring Modulith porządkuje kod na **18 modułów aplikacyjnych**. Wywołanie kontraktu innego modułu jest zwykłym wywołaniem Javy w tym procesie; nie oznacza osobnego mikroserwisu ani żądania HTTP.
 
-- One Spring Boot application using Spring Modulith, deployed as one backend, with one PostgreSQL database. Mobile and web clients use its REST API.
-- Each table has one module owner. Only that owner's persistence code reads or writes the table. Other modules use the owner's public operations or published events, including for reporting.
-- Foreign keys between owners can remain in PostgreSQL. They preserve database consistency; they do not permit cross-module repository access, entity sharing, or joins over another owner's tables.
-- Module contracts exchange IDs and explicit data values. Persistence entities and repositories remain internal to their owner.
-- Group and personal training share one `trainings` module.
-- Dependencies must remain free of cycles. Spring Modulith architecture checks and persistence review protect these boundaries.
-- Authentication and authorization belong to the backend; Firebase is used for FCM push only, as recorded in ADR-006.
+Opis koncepcji biznesowych: [Model domenowy](Domain-model-and-modules). Szczegóły danych: [Model bazy](Database-model). Sposoby współpracy: [Kontrakty](Module-contracts) i [Procesy między modułami](Module-workflows).
 
-Technology choices and database changes follow [Architecture decisions](ADR-Decisions) and [Database instructions](Database-instructions).
+## Granice w kodzie
 
-## 2. Module catalogue and table ownership
+Modułami są bezpośrednie podpakiety `studioforyou.pl.backend`, z deklaracją `@ApplicationModule` w `package-info.java`. Domyślnym interfejsem modułu są jego publiczne typy w pakiecie bazowym. Podpakiet `internal`, a także pozostałe nieeksportowane podpakiety, nie stanowią interfejsu dla innych modułów. `shared.api` jest dodatkowo udostępniony jako `@NamedInterface("api")`.
 
-The map assigns all **67 tables** from the [V2 database schema](https://github.com/studioforyou/zpi-studio/blob/dc02250d1866a39a97826952498edce2eff1d653/backend/src/main/resources/db/migration/V2__domain_model.sql) to exactly one owner across **18 modules/technical areas**. Fifteen owners have tables; `reporting`, `shared`, and `system` have no dedicated business tables in V2.
+Nie każdy publiczny typ jest portem biznesowym: w bazowych pakietach są też rekordy danych, enumy, zdarzenia i wybrane istniejące klasy repozytoriów/HTTP. Nowy kod powinien korzystać z konkretnego kontraktu potrzebnego danemu przypadkowi użycia, zamiast przenosić encje JPA do wspólnego modelu.
 
-| Module | Responsibility | Owned tables |
+**Tożsamość użytkownika pochodzi z Firebase Authentication.** Backend weryfikuje token Firebase, mapuje UID przez `identity_link` na lokalne konto i sam sprawdza jego status, role, uprawnienia oraz dostęp do konkretnego profilu. Dawny opis „Firebase wyłącznie do push” nie odpowiada obecnej implementacji.
+
+## Katalog odpowiedzialności
+
+Poniższa tabela opisuje bieżącą odpowiedzialność implementacyjną. Liczby obejmują również pozostawione w schemacie tabele dla niezrealizowanych części; ich status jest wyszczególniony w [modelu bazy](Database-model#elementy-schematu-bez-pełnej-implementacji).
+
+| Moduł | Odpowiedzialność | Tabele przypisane w dokumentacji |
 | --- | --- | --- |
-| `identity` | Accounts, invitations, authentication, account status, roles, and permissions. Login identity is separate from a participant or staff profile. | `account`, `identity_link`, `local_credential`, `account_invitation`, `role`, `permission`, `role_permission`, `account_role`, `account_permission_override`, `account_status_change` |
-| `customer` | Participant profiles, children and guardians, customer-staff relationships, and interests. A participant can exist without a login account. | `customer_profile`, `guardianship`, `staff_assignment`, `customer_interest` |
-| `staff` | Staff profiles, qualifications, working availability, time off, substitution requests, and staff-rate information. | `staff_profile`, `staff_qualification`, `trainer_availability`, `staff_time_off`, `substitution_request`, `staff_rate` |
-| `offering` | Service catalogue and pass products: variants, prices, entry counts, validity options, and eligible services. | `service_type`, `pass_product`, `pass_product_variant`, `pass_product_service` |
-| `trainings` | Shared group/personal training rules, fixed groups and membership, trainee cards, and restricted coaching/health notes. | `training_group`, `group_membership`, `trainee_card`, `health_note`, `trainer_note` |
-| `scheduling` | Concrete dated sessions, recurrence, rooms and other resources, assigned staff, capacity, and time/resource conflicts. | `resource`, `service_type_resource`, `recurrence_series`, `schedule_event`, `event_staff`, `event_resource` |
-| `booking` | Participant reservations, waitlists, cancellation, attendance, personal-session confirmation and disputes. Coordinates workflows with participation consequences. | `reservation`, `waitlist_entry`, `training_dispute` |
-| `membership` | Passes assigned to participants, validity, balances, entry accounting, suspensions, make-up policies, and make-up credits. | `makeup_policy`, `customer_pass`, `pass_suspension`, `makeup_credit`, `pass_ledger` |
-| `documents` | Documents and their versions, service-specific requirements, participant acceptances, and consents. | `document`, `document_version`, `document_service_requirement`, `document_acceptance` |
-| `communication` | Conversations, messages, attachments, announcements, notification preferences/templates, device tokens, and notification delivery. | `conversation`, `conversation_participant`, `message`, `message_attachment`, `announcement`, `notification_type`, `notification_template`, `notification_preference`, `notification`, `notification_delivery`, `device_token` |
-| `payments` | Orders, payment records, payment attempts, and payment-provider callbacks. | `customer_order`, `order_item`, `payment`, `payment_webhook_event` |
-| `reporting` | Read-only business reports assembled through source owners' public read operations. Stored reporting summaries have an explicit owner and refresh policy. | None in V2. |
-| `integrations` | Private one-way calendar feeds and adapters connecting the backend with external systems. | `calendar_feed` |
-| `configuration` | Studio settings and scoped booking/cancellation policies. Business modules apply these settings and policies. | `studio`, `booking_policy` |
-| `files` | Stored-file metadata and access to contents in Cloud Storage. The business owner authorizes access to its attachment. | `stored_file` |
-| `audit` | Append-only history of permitted changes: actor, action, time, record, and reason. No credentials or raw health-note content. | `audit_log` |
-| `shared` | Narrowly reusable technical types, such as existing common API error types. No shared business data model or repositories. | None. |
-| `system` | Technical endpoints and application-level operational checks, such as the existing ping endpoint. | None. |
+| `identity` | Uwierzytelniony kontekst konta, mapowanie Firebase, zaproszenia, statusy, role, uprawnienia i administracja dostępem. | 10: `account`, `identity_link`, `local_credential`, `account_invitation`, `role`, `permission`, `role_permission`, `account_role`, `account_permission_override`, `account_status_change`. |
+| `customer` | Uczestnicy, dzieci i opiekunowie, przypisania do trenerów, zainteresowania usługami i odczyty danych profilu. | 4: `customer_profile`, `guardianship`, `staff_assignment`, `customer_interest`. |
+| `staff` | Kadra, kwalifikacje, dostępność oraz nieobecności i ich decyzje. | 5: `staff_profile`, `staff_qualification`, `trainer_availability`, `staff_time_off`, `staff_rate`. Ostatnia tabela jest rezerwą modelu. |
+| `offering` | Katalog usług, produkty karnetowe, warianty cenowe i zakres usług finansowanych przez produkt. | 4: `service_type`, `pass_product`, `pass_product_variant`, `pass_product_service`. |
+| `trainings` | Stałe grupy i członkostwo, karta podopiecznego i ograniczone dostępem notatki zdrowotne. | 5: `training_group`, `group_membership`, `trainee_card`, `health_note`, `trainer_note`. Ostatnia tabela nie ma odrębnej obsługi w aplikacji. |
+| `scheduling` | Konkretne terminy i serie, sale, przydziały kadry, konflikty, zmiany grafiku oraz operacyjna realizacja zastępstw. | 9: `resource`, `service_type_resource`, `recurrence_series`, `schedule_event`, `event_staff`, `event_resource`, `schedule_change_notice`, `substitution_request`, `time_off_substitution`. |
+| `booking` | Rezerwacje, kolejka oczekujących, obecność, odwołania, planowanie treningu z uczestnikiem i finansowaniem, spory i skutki zmian grafiku dla uczestników. | 3: `reservation`, `waitlist_entry`, `training_dispute`. |
+| `membership` | Konkretne karnety uczestników, salda i dziennik zmian, zawieszenia, uprawnienia do rezerwacji i odróbki. | 5: `makeup_policy`, `customer_pass`, `pass_suspension`, `makeup_credit`, `pass_ledger`. |
+| `documents` | Wersjonowane dokumenty, wymagania dla usług, akceptacje i zgody marketingowe. | 4: `document`, `document_version`, `document_service_requirement`, `document_acceptance`. |
+| `communication` | Rozmowy i pliki wiadomości, ogłoszenia i szablony, skrzynka powiadomień, preferencje, urządzenia, próby dostarczenia oraz zadania powiadomień. | 13: `conversation`, `conversation_participant`, `message`, `message_attachment`, `announcement`, `announcement_template`, `notification_type`, `notification_template`, `notification_preference`, `notification`, `notification_delivery`, `device_token`, `notification_lead_time`. |
+| `payments` | Zamówienie karnetu, pozycja zamówienia i symulowana płatność aktywująca karnet. | 4: `customer_order`, `order_item`, `payment`, `payment_webhook_event`. Rejestr webhooków nie oznacza działającej integracji płatniczej. |
+| `reporting` | Raporty z kontraktów odczytu oraz utrwalone miesięczne rozliczenia i ewidencja wypłat kadry. | 3: `trainer_settlement`, `trainer_settlement_revision`, `trainer_payout`. |
+| `integrations` | Zadeklarowana granica integracji zewnętrznych. Na opisanym `mainie` pakiet zawiera wyłącznie deklarację modułu. | 1: `calendar_feed`, bez obsługujących go endpointów na tej wersji. |
+| `configuration` | Dane studia, strefa czasu, wspólne ustawienia oraz dziedziczone polityki rezerwacji i odwołań. | 2: `studio`, `booking_policy`. |
+| `files` | Metadane i fizyczne przechowywanie plików lokalnie lub w GCS. Autoryzację odczytu załącznika zleca moduł rozmów. | 1: `stored_file`. |
+| `audit` | Dziennik wybranych operacji i historii zmian: autor, obiekt, różnice, czas i uzasadnienie. | 1: `audit_log`. |
+| `shared` | Wspólne techniczne typy API. Rejestr publikacji zdarzeń utrzymuje infrastruktura Spring Modulith. | 1 techniczna: `event_publication`. |
+| `system` | Techniczne sprawdzenie API. | Brak tabel. |
 
-The `group_training` and `personal_training` owner labels in V2 both correspond to the `trainings` module.
+Razem: **75 tabel migracji aplikacji**, w tym techniczny rejestr zdarzeń. Osobną tabelę `flyway_schema_history` tworzy Flyway. Pierwotne komentarze V2 używają też nazw `group_training` i `personal_training`; w kodzie oba obszary należą do `trainings`. Komentarz `substitution_request` w V2 wskazuje `staff`, lecz jego bieżąca obsługa jest w `scheduling`.
 
-## 3. Boundaries that matter most
+## Zależności implementacyjne
 
-### Training, dates, participants, and entitlements
+Kierunek `A → B` oznacza, że kod produkcyjny A importuje publiczne typy B. To mapa zależności kodu, nie lista zdalnych usług. Obejmuje również importy wspólnych DTO i typów zdarzeń.
 
-| Question | Owner |
+| Moduł A | Importowane moduły B |
 | --- | --- |
-| What are the group/personal training rules, fixed groups, and coaching information? | `trainings`, using service definitions from `offering`. |
-| When and where does this session happen, and who leads it? | `scheduling`. |
-| Who attends, cancels, confirms, or disputes participation? | `booking`. |
-| Which pass entry or make-up credit covers participation, and how is it accounted for? | `membership`. |
+| `audit` | Brak. |
+| `booking` | `audit`, `configuration`, `customer`, `documents`, `membership`, `offering`, `scheduling`, `shared`, `staff`, `trainings`. |
+| `communication` | `booking`, `configuration`, `customer`, `documents`, `files`, `identity`, `membership`, `scheduling`, `shared`, `staff`, `trainings`. |
+| `configuration` | `shared`. |
+| `customer` | `audit`, `offering`, `shared`, `staff`. |
+| `documents` | `customer`, `identity`, `offering`, `shared`. |
+| `files` | `shared`. |
+| `identity` | `audit`, `configuration`, `customer`, `shared`, `staff`. |
+| `integrations` | Brak implementacji zależnej od innych modułów. |
+| `membership` | `configuration`, `customer`, `identity`, `offering`, `shared`. |
+| `offering` | `configuration`, `shared`. |
+| `payments` | `customer`, `identity`, `membership`, `offering`, `shared`. |
+| `reporting` | `booking`, `communication`, `configuration`, `customer`, `documents`, `identity`, `membership`, `offering`, `scheduling`, `shared`, `staff`, `trainings`. |
+| `scheduling` | `audit`, `configuration`, `customer`, `identity`, `offering`, `shared`, `staff`. |
+| `shared` | Brak. |
+| `staff` | `configuration`, `shared`. |
+| `system` | Brak. |
+| `trainings` | `audit`, `configuration`, `customer`, `offering`, `scheduling`, `shared`, `staff`. |
 
-Both group and personal sessions use `schedule_event` for their dated representation and `reservation` for participant involvement. Fixed-group membership is not a reservation for a particular date. Personal coaching notes belong to `trainings`, while personal confirmation/dispute belongs to `booking`.
+Współpraca urlopów pokazuje zastosowanie odwróconej zależności: kontrakt `TimeOffSubstitutions` jest w `staff`, a jego implementacja w `scheduling`. Dzięki temu proces nieobecności zleca operacje grafiku bez importowania przez `staff` jego implementacji.
 
-Planning uses `trainings` and `scheduling`. Changes affecting already-booked participants, including studio cancellation, moving a booked session, and reducing capacity, are coordinated by `booking`; each owner still updates its own data.
+## Rozdzielenie odpowiedzialności a stan dostępu do danych
 
-### Other important distinctions
+Przyjętym kierunkiem jest jeden właściciel zapisu i współpraca przez jawne kontrakty. **Obecna aplikacja nie izoluje modułów osobnymi schematami ani użytkownikami bazy.** W kodzie istnieją bezpośrednie odczyty obejmujące tabele innych obszarów, m.in.:
 
-- `identity` owns login/access; `customer` owns participant data; `staff` owns staff data. A parent can act for a child subject to authorization.
-- `offering` owns what can be bought; `membership` owns a participant's actual pass and remaining entitlement; `payments` owns the order/payment process.
-- `staff` owns substitution requests and availability; `scheduling` owns assignment of staff to concrete sessions.
-- `configuration` stores scoped policies using IDs/context. It does not call business modules back to interpret those IDs.
-- `communication`, `reporting`, and `integrations` obtain information through owner contracts. They do not gain access to owners' tables. Business modules can publish facts without depending on these consumers.
+- `offering.internal.MakeupPolicyLookup` odczytuje nazwę i aktywność `makeup_policy`; zapobiega to dodaniu odwrotnej zależności klas od `membership`.
+- `booking.Participations` używa w wybranych zestawieniach połączenia z `schedule_event`.
+- `scheduling.internal.TimeOffSubstitutionPlanning` łączy terminy z nieobecnościami kadry i wyborem zastępstw.
+- odczyty zarządzania kontem w `identity` łączą konto z powiązanymi danymi profilu uczestnika/pracownika.
 
-## 4. Module collaboration
+Są to opisane cechy aktualnej implementacji, a nie zalecenie obchodzenia kontraktów w nowym kodzie. Refaktoryzację należy planować z zachowaniem transakcji i kolejności blokad; samo przepisanie importów nie zapewnia izolacji danych.
 
-In the table, **A lists B when A uses B's public operation or consumes an event type published by B**. Event notifications travel from publisher to consumer, but the code dependency points from the consumer to the publisher's public type. These relationships do not mean database access or HTTP between modules.
+## Co egzekwują testy architektury
 
-Where needed, modules also use public technical contracts from `shared`, account/access contracts from `identity`, and append/history contracts from `audit`. These common dependencies must not introduce calls back into business modules. `shared` has no application-module dependency; `audit` can use `shared`; `identity` can use `shared` and `audit`.
+`ModuleArchitectureTest` sprawdza wykrycie wszystkich 18 modułów, uruchamia `ApplicationModules.verify()` oraz osobno zakazuje zależności `staff` od `identity`. Obejmuje granice typów i cykle zależności. **Nie analizuje własności tabel ani tekstu zapytań SQL.** Zgodność persystencji wymaga także przeglądu kodu i testów integracyjnych procesów.
 
-| Module | Additional collaborators | Purpose |
-| --- | --- | --- |
-| `configuration` | None. | Supplies studio settings and scoped policies to callers. |
-| `files` | None. | Supplies storage capabilities after the business owner checks authorization. |
-| `offering` | None. | Supplies service/product definitions. A stored make-up-policy ID does not create an `offering` dependency on `membership`. |
-| `system` | None. | Technical operations. |
-| `staff` | `offering`, `files` | Service qualifications and staff-related stored files. |
-| `customer` | `staff`, `offering` | Customer-staff relationships and service interests. |
-| `documents` | `customer`, `offering`, `files` | Participant acceptances, service requirements, and document contents. |
-| `scheduling` | `staff`, `offering`, `configuration` | Suitable/available staff, service/resource requirements, and studio settings. |
-| `trainings` | `customer`, `staff`, `offering`, `documents`, `scheduling` | Participant/group/coaching context, service rules, required acceptances, and session planning. |
-| `membership` | `customer`, `offering` | Entitlement owner and relevant product/service terms. Reservation IDs do not create a dependency on `booking`. |
-| `booking` | `customer`, `trainings`, `scheduling`, `membership`, `documents`, `configuration` | Authorization, participation rules, available sessions, entry/credit accounting, acceptances, and booking/cancellation policies. |
-| `payments` | `customer`, `offering`, `membership` | Ordering context, purchased offer, and assignment/activation of the resulting pass. |
-| `communication` | `customer`, `staff`, `offering`, `trainings`, `scheduling`, `booking`, `membership`, `documents`, `payments`, `files`, `configuration` | Permitted recipients/context, business-change notifications, conversations, attachments, and delivery settings. |
-| `reporting` | `customer`, `staff`, `offering`, `trainings`, `scheduling`, `booking`, `membership`, `payments` | Public summaries needed for customer, attendance, revenue, staff, and resource reports. |
-| `integrations` | `customer`, `staff`, `scheduling`, `booking` | Authorized calendar context and participant/staff sessions. |
+Przy zmianie granic należy sprawdzić kontrakty, zależności, dane i procesy opisane na tych stronach oraz zaktualizować odpowiednie źródła wiedzy. Reguły utrzymania: [Utrzymanie dokumentacji](Documentation-maintenance).
 
-For example, `booking` can react to a group change published by `trainings`. Notifications similarly consume completed business facts. The modules publishing those facts remain independent of the notification, reporting, and calendar consumers.
+## Źródła
 
-## 5. How to use and maintain this map
-
-Use the following steps when adding or changing a backend use case:
-
-1. **Find the owners.** Read the module and table lists above. Identify which module owns each part of the behavior and data involved.
-2. **Update the map when the structure changes.** If a module gains or loses a responsibility or table, update its row in section 2. If it starts or stops using another module, update its collaborators and the purpose in section 4. Keep one owner per table; update the counts and schema reference when necessary.
-3. **Describe contract details separately.** Document the public operations, input/output data, events, and business rules needed by the use case on a dedicated module or use-case page in the Wiki. Link that page from the relevant module entry here. Keep this page focused on the overall structure.
-4. **Keep the implementation consistent.** Update the affected code and architecture checks, check for dependency cycles, and test the changed workflow. Database structure changes follow [Database instructions](Database-instructions) and use new migrations; do not rewrite already-applied migrations.
-5. **Include documentation in the review.** Update the affected Wiki pages as part of the same work. In the pull request, briefly explain what changed in the module structure or contracts and link the relevant Wiki pages or revisions. If the map and contracts are unchanged, no documentation change is needed.
-
-For example, moving a table between modules means moving its name between the ownership rows. Adding communication between modules means adding the collaborator and its purpose to the calling or consuming module's row. The detailed operation or event belongs on the linked contract page.
+- [Pakiety backendu i deklaracje modułów](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend).
+- [Test granic i zależności](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/test/java/studioforyou/pl/backend/ModuleArchitectureTest.java), [eksport shared.api](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/package-info.java).
+- [Mapowanie konta Firebase](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/identity/AccountLookup.java).
+- [Kontrakt urlopów i zastępstw](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/staff/TimeOffSubstitutions.java), [jego implementacja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/TimeOffSubstitutionPlanning.java).
+- [Przykład odczytu między obszarami](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/offering/internal/MakeupPolicyLookup.java).
+- [Migracje](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration), w tym [utrwalanie rozliczeń V32](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/migration/V32__trainer_settlements.sql).
