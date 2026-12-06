@@ -1,21 +1,13 @@
-# Powiadomienia i komunikacja
+# Powiadomienia
 
-## Wspólny model
+System zapisuje komunikaty dla konta i dostarcza je do skrzynki aplikacji, na telefon jako push albo oboma kanałami. Powiadomienie zawiera rolę odbiorcy i opcjonalnie profil uczestnika, którego dotyczy, dzięki czemu rodzic rozpoznaje komunikat dziecka, a trener odróżnia go od własnego komunikatu klienckiego.
 
-Powiadomienie jest komunikatem dla **konta**, dotyczącym określonej roli i ewentualnie uczestnika. Aplikacja może pokazać je w swojej skrzynce (`IN_APP`), wysłać jako push (`PUSH`) albo użyć obu kanałów. Stan obecny uwzględnia preferencje dodane w [#310](https://github.com/studioforyou/zpi-studio/pull/310); dawny opis „każde powiadomienie zawsze jest w skrzynce” jest nieaktualny.
+## Odbiorcy i rodzaje
 
-E-mail służy m.in. zaproszeniom do konta. Nie jest alternatywnym kanałem wszystkich typów powiadomień. SMS nie jest wdrożonym kanałem.
+Odbiorców wyznacza backend na podstawie zdarzenia i aktywnych relacji. Komunikaty dziecka trafiają do jego uprawnionych aktywnych opiekunów. Konto z rolami klienta i trenera ma osobne preferencje dla obu ról.
 
-## Kto i o czym jest informowany
-
-- Dorosły otrzymuje komunikat na swoje konto; komunikaty dziecka trafiają do uprawnionych aktywnych opiekunów.
-- Kontekst uczestnika i roli pomaga rozróżnić np. `Klient · Zosia: …` od komunikatu trenerskiego.
-- Jedna tożsamość z rolami klienta i trenera ma oddzielne preferencje dla tych ról.
-- Odbiorcy wynikają z aktualnych relacji i danego zdarzenia, a nie z dowolnej listy wysłanej przez telefon.
-- Dla opóźnionych komunikatów o kolejce dispatcher ponownie sprawdza aktualność miejsca, odbiorcę, termin i stan zajęć.
-
-| Rodzina | Zaimplementowane typy |
-| --- | --- |
+| Obszar | Typy |
+|---|---|
 | Zajęcia i zapisy | `CLASS_REMINDER`, `CLASS_CHANGED`, `CLASS_CANCELLED`, `CLASS_AUTO_CANCELLED`, `CLASS_BOOKING_OPENED` |
 | Lista rezerwowa | `WAITLIST_PLACE_OFFERED`, `WAITLIST_PLACE_GRANTED` |
 | Karnety | `PASS_EXPIRING`, `PASS_LAST_ENTRY_USED` |
@@ -23,26 +15,28 @@ E-mail służy m.in. zaproszeniom do konta. Nie jest alternatywnym kanałem wszy
 | Nieobecności | `TIME_OFF_APPROVED`, `TIME_OFF_REJECTED`, `TIME_OFF_CANCELLED` |
 | Zastępstwa | `SUBSTITUTION_AVAILABLE`, `SUBSTITUTION_COVERED`, `SUBSTITUTION_ASSIGNED`, `SUBSTITUTION_CLAIM_REJECTED`, `SUBSTITUTION_CLOSED` |
 
-Administrator konfiguruje aktywność typów, treść szablonów i wyprzedzenia przypomnień. `ANNOUNCEMENT` bierze treść z konkretnego ogłoszenia. Placeholdery szablonów mają polskie nazwy i są ograniczone do obsługiwanych wartości; nie wykonują kodu lub dowolnych zapytań.
+Administrator w panelu włącza typy, edytuje polskie szablony i ustala wyprzedzenia przypomnień. Szablony obsługują określone placeholdery, np. dane terminu lub karnetu. Treść `ANNOUNCEMENT` pochodzi z konkretnego ogłoszenia.
+
+Wysyłka zaproszenia e-mailem jest osobnym procesem. Kanały preferencji powiadomień to `PUSH` i `IN_APP`.
 
 ## Preferencje użytkownika
 
-W profilu aplikacji użytkownik decyduje osobno o ekranie telefonu i skrzynce. Domyślnie oba kanały są włączone, jeśli brak nadpisania preferencji.
+W ustawieniach profilu użytkownik decyduje osobno o push i skrzynce dla każdego typu w danej roli. Brak zapisanego nadpisania oznacza włączenie obu kanałów.
 
 | PUSH | IN_APP | Rezultat |
-| --- | --- | --- |
-| Tak | Tak | Rekord przeznaczony do skrzynki i próba wysłania na urządzenia. |
-| Nie | Tak | Powiadomienie w aplikacji, bez push. |
-| Tak | Nie | Rekord techniczny potrzebny dostawie i historii administratora; niewidoczny w skrzynce użytkownika. |
-| Nie | Nie | Nowe powiadomienie danego typu/roli nie jest tworzone. |
+|---|---|---|
+| Włączony | Włączony | Rekord w skrzynce i próba wysłania na aktywne urządzenia |
+| Wyłączony | Włączony | Rekord w skrzynce |
+| Włączony | Wyłączony | Rekord do wysyłki i historii administratora, pominięty w skrzynce użytkownika |
+| Wyłączony | Wyłączony | Nowy komunikat danego typu i roli jest pomijany |
 
-Preferencje dotyczą pary **konto + rola + typ**. Nie są osobną konfiguracją dziecka i opiekuna dla tego samego konta. API `GET/PUT /api/v1/me/notification-preferences?role=CLIENT|TRAINER` pozwala pobrać lub zmienić obsługiwane typy.
+Preferencje dotyczą kombinacji **konto + rola + typ**. Wybór profilu dziecka nie tworzy osobnych preferencji tego samego konta.
 
-Globalne wyłączenie typu przez studio również blokuje tworzenie nowych powiadomień. Ponowne włączenie nie odtwarza automatycznie wszystkich wcześniej pominiętych komunikatów. Zmiana preferencji nie usuwa już zapisanej historii, a push jest sprawdzany ponownie w momencie wysyłki.
+API `GET/PUT /api/v1/me/notification-preferences?role=CLIENT|TRAINER` pobiera i zapisuje ustawienia. Globalne wyłączenie typu przez studio blokuje nowe komunikaty. Zmiana preferencji pozostawia już zapisaną historię, a dispatcher ponownie sprawdza zgodę na push przed wysyłką.
 
-Preferencje kanałów nie zastępują zgód marketingowych z modułu `documents`. Dla ogłoszenia marketingowego trzeba najpierw ustalić uprawnionych odbiorców, potem zastosować ich kanały.
+Zgody marketingowe są obsługiwane przez moduł dokumentów. Najpierw ustala się uprawnionych odbiorców ogłoszenia marketingowego, następnie stosuje preferencje kanałów.
 
-## Od zdarzenia do urządzenia
+## Od zdarzenia do wiadomości
 
 ```mermaid
 sequenceDiagram
@@ -56,68 +50,86 @@ sequenceDiagram
     D-->>B: Commit
     L->>N: Odbiorcy, typ, kontekst, dedup_key
     N->>D: Ustawienia i preferencje, zapis/upsert
-    N->>P: Próba dostawy do aktywnych urządzeń
+    N->>P: Wysyłka do aktywnych urządzeń
     P->>M: PUSH, jeśli włączony
     P->>D: Historia próby
-    Note over D,L: Niezakończona publikacja może zostać ponowiona
+    Note over D,L: Ponowienie niezakończonej publikacji
 ```
 
-`Notifications` jest wspólnym wejściem dla tworzenia powiadomień. Ustawienia typu, kontekst roli/uczestnika i szablon są rozstrzygane na serwerze. Unikalny `dedup_key` ogranicza ponowne utworzenie tego samego komunikatu. Nowe wiadomości mogą aktualizować istniejącą pozycję rozmowy zamiast tworzyć osobną pozycję na każdą wiadomość; zmiana payloadu może ją ponownie oznaczyć jako nieprzeczytaną.
+Operacja biznesowa publikuje zdarzenie wraz ze swoją transakcją. Listener po commit wyznacza odbiorców i tworzy komunikat przez `Notifications`. Rejestr publikacji Spring Modulith umożliwia ponowienie niezakończonej obsługi.
 
-Rejestr Modulith i deduplikacja pomagają dokończyć operację po awarii. Nie tworzą bezwarunkowej gwarancji exactly-once delivery: FCM, kilka urządzeń i przerwanie procesu pozostają osobnymi etapami.
+`dedup_key` identyfikuje komunikat i ogranicza duplikaty przy ponowieniu. W rozmowie kolejne nieprzeczytane wiadomości aktualizują jedną pozycję. Aktualizacja z nowszym, zmienionym payloadem ustawia ją ponownie jako nieprzeczytaną i odświeża `created_at`. Odczytanie rozmowy oznacza również jej powiadomienia jako przeczytane.
 
-**Wyjątek:** zaproszenie e-mail jest wysyłane synchronicznie przez `InvitationMailer` w transakcji zaproszenia. Błąd maila powoduje `EMAIL_NOT_SENT` i cofnięcie zapisu; nie ma identycznego przebiegu jak push po commicie.
+Zaproszenie jest wysyłane synchronicznie przez `InvitationMailer` w transakcji zaproszenia. Błąd wysyłki zwraca `EMAIL_NOT_SENT` i cofa zapis zaproszenia. Push jest obsługiwany po commit, więc błąd jego dostarczenia pozostawia zakończoną operację biznesową.
 
-## Dostawa i ponowienia
+## Urządzenia i wynik wysyłki
 
-`device_token` wiąże aktywne urządzenia z kontem. Dispatcher próbuje wysyłać na aktywne tokeny, zapisując wyniki:
+Aplikacja rejestruje token przez `POST /api/v1/me/devices` i usuwa go przez `DELETE /api/v1/me/devices/{token}`. Aktywny token należy do jednego konta; rejestracja po zmianie zalogowanego użytkownika przenosi go na nowe konto.
 
-| Status | Co oznacza |
-| --- | --- |
-| `SENT` | Dostawca przyjął wiadomość; nie jest potwierdzeniem odczytania przez człowieka. |
-| `FAILED` | Błąd wysyłki, potencjalnie do ponowienia. |
-| `TOKEN_INVALID` | Token urządzenia jest nieprawidłowy; zostaje unieważniony. |
-| `NO_DEVICE` | Brak aktywnego urządzenia. |
-| `SKIPPED` | Pominięcie, np. wyłączony push lub nieaktualna oferta z kolejki. |
+Dispatcher wysyła na aktywne tokeny i zapisuje próby w `notification_delivery`:
 
-Aktualna polityka ponowień obejmuje rekordy utworzone w ciągu ostatnich **12 godzin**, starsze niż **2 minuty**, z limitem **3 błędnych prób**. Wiek jest liczony od `created_at` aktualnej wersji powiadomienia, a nie od ostatniej próby wysyłki; nie jest to dwuminutowy backoff między próbami. Zapytanie wybiera maksymalnie 500 pozycji. `SENT`, `NO_DEVICE` lub `SKIPPED` dla aktualnej wersji powiadomienia zatrzymuje dobór do ponowień. To nie jest gwarancja ponownego wysłania na każde urządzenie, które wcześniej zawiodło.
+| Status | Znaczenie |
+|---|---|
+| `SENT` | Dostawca przyjął wiadomość |
+| `FAILED` | Błąd wysyłki |
+| `TOKEN_INVALID` | Nieprawidłowy token; urządzenie zostaje unieważnione |
+| `NO_DEVICE` | Konto nie ma aktywnego urządzenia |
+| `SKIPPED` | Pominięcie, np. wyłączony push lub nieaktualna oferta z kolejki |
 
-`PUSH_PROVIDER=LOG` służy do lokalnego sprawdzania generowania komunikatu. Nie dowodzi dostawy na telefon. `FCM` wymaga poprawnych credentials, konfiguracji Firebase, tokenu urządzenia i uprawnień systemowych. Dla iOS pozostaje otwarte zadanie konfiguracji Apple/APNs [#238](https://github.com/studioforyou/zpi-studio/issues/238).
+`SENT` i `read_at` opisują różne etapy: przyjęcie przez dostawcę oraz odczyt w aplikacji. Powiadomienie może być w skrzynce mimo braku zgody systemowej telefonu na push.
 
-## Praca zależna od czasu
+Lokalny `PUSH_PROVIDER=LOG` zapisuje komunikat w logu i zwraca wynik `SENT`. Aby wysłać push, ustaw `FCM` i zapewnij poświadczenia Firebase Admin SDK oraz token urządzenia właściwego projektu. iOS wymaga konfiguracji Apple Developer i APNs w Firebase.
 
-`NotificationJobs.run()` wykonuje niezależne części w tej kolejności:
+### Ponowienia
 
-1. automatyczne odwołanie zbyt mało licznych zajęć;
-2. automatyczne zapisy członków stałych grup;
-3. przypomnienia o zajęciach;
-4. przypomnienia o wygasającym karnecie;
-5. informowanie o otwarciu zapisów;
-6. ponowienia nieudanych dostaw;
-7. ponowienie publikacji zdarzeń niezakończonych od co najmniej dwóch minut.
+Job wybiera do 500 powiadomień spełniających jednocześnie warunki:
 
-Awaria jednej części jest logowana, a pozostałe mogą się wykonać. Odpowiedź HTTP `200` joba nie znaczy, że każda jego część odniosła sukces. To **zadanie biznesowe**, nie nieszkodliwy test połączenia: ręczne uruchomienie może zmienić zapisy lub odwołać zajęcia.
+- `scheduled_for` już minął;
+- `created_at` mieści się w ostatnich 12 godzinach i jest starsze niż 2 minuty;
+- od bieżącego `created_at` nie zapisano `SENT`, `NO_DEVICE` ani `SKIPPED`;
+- liczba wyników `FAILED` od bieżącego `created_at` jest mniejsza niż 3.
 
-Na stage wyzwala je Cloud Scheduler co 5 minut, z Google OIDC. Lokalny scheduler wymaga osobnego włączenia. Wygaszanie ofert kolejki ma także oddzielny mechanizm czasowy; jego zachowanie przy Cloud Run bez CPU pomiędzy żądaniami opisano w [Operations](Operations). System nie obiecuje dostarczenia przypomnienia co do sekundy.
+**Czas liczy się od utworzenia lub odświeżenia powiadomienia, a nie od ostatniej próby.** Dwie minuty dają czas na pierwszą wysyłkę; kolejne próby następują przy przebiegach joba. Odświeżenie komunikatu przez upsert rozpoczyna nowe okno, a wcześniejsze wyniki dostawy pozostają w historii.
 
-## Skrzynka, historia administratora i przejścia
+Przy kilku urządzeniach jeden wynik `SENT` kończy dobór całego komunikatu do ponowień. Błędy pozostałych tokenów są zachowane w historii prób.
 
-Skrzynka użytkownika pokazuje należne powiadomienia z `in_app=true`, najnowsze pierwsze. Umożliwia odczyt, licznik nieprzeczytanych i oznaczenie wszystkich jako przeczytane. Filtr roli może uwzględniać starsze rekordy bez przypisanej roli. Zmiana kanału nie czyści starej skrzynki.
+Przed wysłaniem komunikatu o kolejce dispatcher sprawdza ponownie ofertę, odbiorcę, stan rezerwacji, termin i status zajęć. Nieaktualna oferta kończy się `SKIPPED`.
 
-Administrator ma historię wysyłek i wyników prób. Wpis techniczny lub `SENT` nie dowodzi, że odbiorca otworzył powiadomienie. Odczyt w skrzynce jest inną informacją niż przyjęcie przez FCM.
+## Zadania okresowe
 
-Payload pozwala aplikacji przejść do odpowiedniej rozmowy, karnetu lub terminu. Otwarcie nie zwalnia z ponownej autoryzacji i sprawdzenia aktualnego zasobu: zajęcia lub rezerwacja mogły zostać anulowane, a przypisanie trenera zakończone.
+`NotificationJobs.run()` wykonuje kolejno:
 
-## Jak sprawdzać ten obszar
+1. Automatyczne odwołanie zajęć z niewystarczającą liczbą zapisów.
+2. Automatyczne zapisy stałych grup.
+3. Przypomnienia o zajęciach.
+4. Przypomnienia o wygasającym karnecie.
+5. Informacje o otwarciu zapisów.
+6. Ponowienia dostarczeń.
+7. Ponowienie nieukończonych publikacji zdarzeń starszych niż 2 minuty.
 
-1. Sprawdź konto, rolę, ustawienie typu w studiu i preferencje obu kanałów.
-2. Przy lokalnym LOG zweryfikuj utworzenie rekordu i widoczność w skrzynce zgodną z `in_app`.
-3. Dla push użyj środowiska FCM i rzeczywistego aktywnego tokenu; osobno sprawdź stan foreground/background i otwarcie.
-4. Odmów uprawnienia systemowego: zapis biznesowy i skrzynka nie powinny zależeć od zgody na push.
-5. Sprawdź ponowienie zdarzenia i brak niezamierzonego dublowania; dla rozmów także aktualizację jednej pozycji.
-6. Zmień opiekę/stan rezerwacji przed retry oferty z kolejki i sprawdź, że nieaktualne zaproszenie nie zostaje wysłane.
+W stage Cloud Scheduler wywołuje job co 5 minut z Google OIDC. Lokalnie włącza go `JOBS_LOCAL_SCHEDULER_ENABLED`; Compose ustawia tę opcję domyślnie. Pierwszy przebieg następuje po minucie, następne z `fixedDelay` 5 minut.
 
-Przykłady danych i seedów znajdują się w [Local-development](Local-development); testy źródłowe w [Testing-and-quality](Testing-and-quality).
+Błąd jednej części jest logowany jako `Notification job part failed`, a pozostałe części nadal mogą działać. Diagnostykę joba i osobnego timera kolejki opisuje [Utrzymanie](Operations).
+
+## Skrzynka i historia
+
+Skrzynka pokazuje należne powiadomienia z `in_app=true`, od najnowszego terminu `scheduled_for`. Obsługuje podgląd szczegółów, licznik nieprzeczytanych, oznaczenie pozycji i wszystkich pozycji jako przeczytane. Filtr roli obejmuje również starsze rekordy bez przypisanej roli.
+
+Historia administratora zawiera utworzone komunikaty, wyniki dostarczeń i stan odczytu. Dzięki temu można odróżnić brak komunikatu od problemu z wysyłką na urządzenie.
+
+Dane komunikatu pozwalają przejść do rozmowy, karnetu lub terminu. Po przejściu aplikacja sprawdza aktualny zasób i uprawnienia do profilu.
+
+## Sprawdzenie działania
+
+1. Na koncie z rolami klienta i trenera ustaw różne kanały dla obu ról.
+2. Wywołaj zdarzenie i porównaj skrzynkę z tabelą preferencji powyżej.
+3. Dla rodzica sprawdź kontekst dziecka oraz dostęp po otwarciu komunikatu.
+4. Przy `LOG` sprawdź rekord i log wysyłki. Przy `FCM` sprawdź telefon z aktywnym tokenem: otwartą aplikację, tło i przejście po dotknięciu.
+5. Wyłącz powiadomienia systemowe i sprawdź, że operacja biznesowa i skrzynka nadal działają.
+6. Wyślij kilka wiadomości w jednej rozmowie: jedna pozycja powinna się odświeżyć, a po otwarciu rozmowy zostać odczytana.
+7. Dla kolejki zmień stan oferty przed ponowieniem i sprawdź `SKIPPED` dla nieaktualnego komunikatu.
+
+Testy: [Testy i jakość](Testing-and-quality). Przygotowanie środowiska: [Uruchomienie](Local-development).
 
 ## Źródła
 

@@ -1,7 +1,5 @@
 # Model domenowy i pojęcia
 
-> Opis faktycznego modelu na `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Ta strona zastępuje wcześniejszy model oznaczony jako propozycja.
-
 StudioForYou obsługuje jedno studio: jego ofertę, uczestników, kadrę, grafik, rezerwacje i rozliczenia. Klient i trener pracują w aplikacji mobilnej, administrator w panelu webowym. Wspólny backend podejmuje decyzje o dostępie, dostępności miejsc i skutkach finansowania zajęć.
 
 ## Słownik
@@ -13,19 +11,19 @@ StudioForYou obsługuje jedno studio: jego ofertę, uczestników, kadrę, grafik
 | Profil pracownika (`staff_profile`) | Członek kadry. Przydział do terminu wskazuje ten profil, a nie konto ani rolę konta. |
 | Opieka (`guardianship`) | Powiązanie profilu dorosłego opiekuna z profilem dziecka. Uprawnienie do działania za dziecko jest sprawdzane na backendzie. |
 | Współpraca (`staff_assignment`) | Relacja uczestnika z trenerem, z zakresem, początkiem/końcem oraz osobnym oznaczeniem dostępu do danych zdrowotnych. |
-| Usługa (`service_type`) | To, jakie zajęcia studio oferuje: ich kategoria, czas, ograniczenia i zasady. Nie jest konkretnym terminem. |
+| Usługa (`service_type`) | Rodzaj zajęć w ofercie: kategoria, czas, ograniczenia i zasady wspólne dla jej terminów. |
 | Produkt i wariant (`pass_product`, `pass_product_variant`) | Oferta do kupienia oraz konkretny wariant liczby wejść, ważności i ceny. |
-| Karnet uczestnika (`customer_pass`) | Konkretny przydzielony lub kupiony karnet, z własną ważnością i saldem. To nie produkt katalogowy. |
+| Karnet uczestnika (`customer_pass`) | Uprawnienie przydzielone lub kupione przez uczestnika, z własną ważnością i saldem, utworzone na podstawie oferty katalogowej. |
 | Grupa (`training_group`) | Stały skład uczestników usługi. Członkostwo może powodować automatyczne rezerwacje w ustalonym horyzoncie. |
 | Seria (`recurrence_series`) | Reguła powtarzania terminów. Przechowuje lokalną godzinę i dni tygodnia, daty obowiązywania i domyślne przydziały. |
 | Termin / instancja zajęć (`schedule_event`) | Konkretne zajęcia w określonym czasie. Może należeć do serii i grupy; ma własny status, prowadzących i sale. |
 | Rezerwacja (`reservation`) | Udział jednej osoby w jednym terminie, wraz z finansowaniem, warunkami odwołania, obecnością i ewentualnym sporem. |
-| Odróbka (`makeup_credit`) | Pojedyncze uprawnienie do odrobienia zajęć, z terminem ważności i źródłowym karnetem. Nie jest dodatnim saldem dowolnego karnetu. |
+| Odróbka (`makeup_credit`) | Pojedyncze uprawnienie do odrobienia zajęć, z terminem ważności, źródłowym karnetem i określonym zakresem wykorzystania. |
 | Rozliczenie (`trainer_settlement`) | Miesięcznie zatwierdzona kwota i zapisane zestawienie pracy pracownika. Wypłata w systemie oznacza zapis ewidencyjny wykonanej płatności. |
 
 ## Konto, uczestnik i pracownik są rozdzieleni
 
-Jedna osoba może być trenerem oraz klientem i używać jednego loginu. Dziecko może mieć profil, karnet i rezerwacje bez loginu; opiekun działa w jego imieniu. Samo posiadanie roli `TRAINER` nie daje dostępu do wszystkich podopiecznych, a samo podanie `profileId` w żądaniu nie daje dostępu do tego profilu.
+Jedna osoba może być trenerem oraz klientem i używać jednego loginu. Dziecko może mieć profil, karnet i rezerwacje bez loginu; opiekun działa w jego imieniu. Backend sprawdza rolę, uprawnienie do operacji oraz relację z profilem wskazanym przez `profileId`. Dostęp trenera do podopiecznych wynika z przypisanej współpracy i zakresu danej operacji.
 
 ```mermaid
 erDiagram
@@ -42,7 +40,7 @@ Role i uprawnienia należą do `identity`; uczestnicy i opieka do `customer`; pr
 
 ## Oferta, uprawnienie i konkretny udział
 
-Katalog określa, co studio sprzedaje. Karnet zapisuje m.in. nazwę produktu, liczbę wejść, zapłaconą kwotę i własne daty ważności. Rezerwacja odwołuje się do konkretnego karnetu albo odróbki. Administracyjne zapisanie bez uprawnienia jest osobnym, świadomie potwierdzanym wyjątkiem; takich rezerwacji nie należy traktować jak zwykłego opłaconego wejścia.
+Katalog określa, co studio sprzedaje. Karnet zapisuje m.in. nazwę produktu, liczbę wejść, zapłaconą kwotę i własne daty ważności. Rezerwacja odwołuje się do konkretnego karnetu albo odróbki. Administrator może osobno potwierdzić zapis bez uprawnienia. Taka rezerwacja pozostaje wyjątkiem bez finansowania karnetem lub odróbką.
 
 ```mermaid
 erDiagram
@@ -60,7 +58,7 @@ erDiagram
 
 Podczas rezerwacji karnet z wejściami traci jedno dostępne wejście. Późniejsze oznaczenie obecności rozlicza je jako wykorzystane, ale **nie odejmuje go drugi raz**. Karnet bez limitu ma `entries_remaining = null`; nie jest to zerowe saldo. Operacje salda mają równoległy zapis w `pass_ledger`.
 
-Odróbka zachowuje powiązanie ze źródłowym karnetem. Jej termin ważności może wykraczać poza ważność tego karnetu. Przy użyciu znaczenie ma zakres usług oraz sposób sprawdzania ważności z polityki odróbek; nie wystarcza sam status `AVAILABLE`.
+Odróbka zachowuje powiązanie ze źródłowym karnetem. Jej termin ważności może wykraczać poza ważność tego karnetu. Wykorzystanie wymaga statusu `AVAILABLE`, zgodnego zakresu usług oraz spełnienia warunków ważności zapisanych w polityce odróbek.
 
 ## Grupa, seria i termin
 
@@ -83,35 +81,35 @@ erDiagram
     RESOURCE ||--o{ EVENT_RESOURCE : zasob
 ```
 
-Członkostwo w grupie nie jest rezerwacją na każdy jej termin. Automatyczny zapis uwzględnia daty członkostwa, włączone `auto_book`, horyzont grupy/studia, zasady uczestnictwa, ważne uprawnienia i już wykonane operacje. Zmiana prowadzącego pojedynczego terminu nie musi zmieniać domyślnych prowadzących całej serii. `series_original_start` identyfikuje wystąpienie także po przesunięciu jego bieżącej godziny.
+Członkostwo określa skład grupy, a rezerwacje określają udziały w jej poszczególnych terminach. Automatyczny zapis uwzględnia daty członkostwa, włączone `auto_book`, horyzont grupy/studia, zasady uczestnictwa, ważne uprawnienia i już wykonane operacje. Zmiana prowadzącego pojedynczego terminu może pozostawić domyślną obsadę serii bez zmian. `series_original_start` identyfikuje wystąpienie także po przesunięciu jego bieżącej godziny.
 
-Wspólny `schedule_event` reprezentuje `CLASS`, `WORKSHOP`, `PERSONAL_TRAINING`, `CONSULTATION` i `BLOCK`. Konsultacja dla gościa nie musi mieć profilu klienta ani rezerwacji. Blokada czasu/sali nie jest udziałem klienta i nie powinna zwiększać raportowanych godzin zajęć.
+Wspólny `schedule_event` reprezentuje `CLASS`, `WORKSHOP`, `PERSONAL_TRAINING`, `CONSULTATION` i `BLOCK`. Konsultacja dla gościa może istnieć bez profilu klienta i rezerwacji. `BLOCK` rezerwuje czas lub salę i jest pomijany w raportowanych godzinach zajęć.
 
 ## Statusy, które nie oznaczają tego samego
 
 | Obiekt / pole | Wartości i interpretacja |
 | --- | --- |
 | Karnet | `PENDING_PAYMENT`, `SCHEDULED`, `ACTIVE`, `SUSPENDED`, `EXPIRED`, `CANCELLED`. Dostępność zależy również od dat i zawieszeń. |
-| Termin | `SCHEDULED`, `COMPLETED`, `CANCELLED`. Upłynięcie czasu samo nie jest dowodem potwierdzenia odbycia. |
+| Termin | `SCHEDULED`, `COMPLETED`, `CANCELLED`. `COMPLETED` oznacza potwierdzenie odbycia; miniony termin może nadal mieć status `SCHEDULED`. |
 | Rezerwacja | `ACTIVE` albo `CANCELLED`. Aktywna rezerwacja historycznego terminu może oznaczać obecność lub nieobecność. |
 | Obecność | `UNMARKED`, `PRESENT`, `ABSENT`; osobna od statusu rezerwacji. `ABSENT` nie jest odwołaniem. |
 | Rozliczenie treningu personalnego | `OPEN`, `DISPUTED`, `FINAL`. To rozliczenie udziału/wejścia, a nie wypłata wynagrodzenia pracownika. |
 | Kolejka | Oczekiwanie lub czasowa oferta miejsca; dopiero rezerwacja daje udział. Oferta zajmuje miejsce na czas jej potwierdzenia. |
 | Rozliczenie miesięczne | `UNPAID`, `PARTIAL`, `PAID`, wyliczane z zatwierdzonej kwoty i ewidencji wypłat. |
 
-Nie należy wyprowadzać obecności wyłącznie z tego, że termin już minął. W części raportów brak oznaczenia jest domyślnie liczony jako udział i zarazem ujawniany jako `unmarked`; raport godzin osobno wskazuje terminy bez potwierdzenia `COMPLETED`. Definicje poszczególnych wskaźników są na stronie [Raporty i rozliczenia](Reporting-and-settlements).
+Obecność wynika z oznaczenia udziału, a nie z samej daty terminu. W części raportów brak oznaczenia jest domyślnie liczony jako udział i zarazem ujawniany jako `unmarked`; raport godzin osobno wskazuje terminy bez potwierdzenia `COMPLETED`. Definicje poszczególnych wskaźników: [Raporty i rozliczenia](Reporting-and-settlements).
 
 ## Reguły odwołania i potwierdzania
 
-Polityki rezerwacji mają poziomy studio → usługa → grupa → konkretny termin. `null` w polu oznacza dziedziczenie. Dla rezerwacji zapisywany jest termin bezpłatnego odwołania oraz istotne flagi warunków; późniejsza zmiana konfiguracji nie powinna być mylona z ponownym zatwierdzeniem już zapisanych warunków.
+Polityki rezerwacji mają poziomy studio → usługa → grupa → konkretny termin. `null` w polu oznacza dziedziczenie. Rezerwacja zapisuje termin bezpłatnego odwołania oraz istotne flagi warunków. Te zapisane warunki stanowią podstawę późniejszego odwołania; zmiana konfiguracji nie oznacza ich ponownej akceptacji przez uczestnika.
 
-Odwołanie grupowego miejsca może zwrócić wejście lub je rozliczyć jako wykorzystane. Trening personalny ma osobny model skutków: przy odwołaniu zachowującym uprawnienie może powstać odróbka albo wrócić użyta odróbka, a po terminie wejście może przepaść. Dokładny skutek jest liczony na backendzie i potwierdzany przez klienta wraz z wersją rezerwacji. Nie istnieje jedna zasada „każde odwołanie oddaje wejście”.
+Odwołanie grupowego miejsca zwraca wejście lub rozlicza je jako wykorzystane zgodnie z warunkami rezerwacji. Trening personalny ma osobny model skutków: zależnie od terminu i polityki może przyznać odróbkę, zwrócić wykorzystaną odróbkę albo rozliczyć wejście jako utracone. Backend wylicza skutek, a klient potwierdza go wraz z wersją rezerwacji.
 
-Trener oznacza obecność i potwierdza odbycie treningu. Dla personalnego udziału klient może zgłosić niezgodność w oknie `studio.pt_dispute_window_hours`, domyślnie 24 godziny od potwierdzenia trenera, po zakończeniu terminu. Administrator rozstrzyga spór. Pole `client_confirmed_at` w bazie nie jest dowodem istnienia odrębnego, obowiązkowego przycisku potwierdzenia po stronie klienta; obecny przepływ opiera się na zgłoszeniu niezgodności.
+Trener oznacza obecność i potwierdza odbycie treningu. Dla personalnego udziału klient może zgłosić niezgodność w oknie `studio.pt_dispute_window_hours`, domyślnie 24 godziny od potwierdzenia trenera, po zakończeniu terminu. Administrator rozstrzyga spór. Przepływ klienta opiera się na zgłoszeniu niezgodności, bez obowiązkowego dodatkowego potwierdzenia. Pole `client_confirmed_at` pozostaje w schemacie, ale nie steruje tym procesem.
 
 ## Dane bieżące, historia i zapisane zestawienia
 
-Projekt używa kilku celowo odrębnych mechanizmów:
+Stan bieżący, historia operacji i podstawa zatwierdzonych rozliczeń są przechowywane oddzielnie:
 
 | Mechanizm | Do czego służy |
 | --- | --- |
@@ -122,7 +120,7 @@ Projekt używa kilku celowo odrębnych mechanizmów:
 | `event_publication` | Trwałość dostarczenia zdarzeń do listenerów; nie jest ogólną historią aktywności użytkowników. |
 | `trainer_settlement_revision.snapshot` | Zestawienie godzin zapisane przy zatwierdzeniu rozliczenia. Zmiana grafiku nie nadpisuje starej akceptacji. |
 
-To nie jest system event sourcing. Historyczne rekordy utworzone przed dodaniem danego audytu mogą nie mieć kompletnego ciągu zmian.
+Źródłem bieżącego stanu są rekordy domenowe. Dzienniki uzupełniają je historią operacji w zakresie obsługiwanym przez dany moduł. Starsze rekordy, utworzone przed dodaniem audytu, mogą nie mieć kompletnego ciągu zmian.
 
 ## Źródła
 

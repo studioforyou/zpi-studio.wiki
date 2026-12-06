@@ -1,34 +1,31 @@
-# Testy i weryfikacja jakości
+# Testy i jakość
 
-> Zakres opisany na podstawie `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026.
+Zmianę sprawdzamy na trzech poziomach: reguły i dane w backendzie, logika i interakcje klientów oraz pełny przebieg na uruchomionym systemie.
 
-Projekt sprawdza reguły domenowe i dostęp do danych w backendzie, logikę oraz ekrany obu klientów i możliwość zbudowania backendu/panelu. Testy z udawanym Firebase, powiadomieniami i HTTP nie są dowodem dostarczenia push na telefon ani działania całego systemu w chmurze.
+## Strategia
 
-## Warstwy kontroli
-
-| Warstwa | Mechanizm | Wykrywany rodzaj problemów |
+| Warstwa | Narzędzia | Zakres |
 |---|---|---|
-| Struktura backendu | Spring Modulith / ArchUnit | Cykle, użycie wewnętrznych pakietów, nieprawidłowe zależności; osobna reguła `staff` bez zależności od `identity` |
-| Logika i HTTP backendu | JUnit, Spring Boot, MockMvc, Mockito | Reguły biznesowe, walidacja, autoryzacja, kody i treść odpowiedzi |
-| Persistencja | Testcontainers PostgreSQL 18 + rzeczywiste migracje | Zapytania SQL, ograniczenia, transakcje, aktualizacja sald i historii |
-| Kontrakt API | `OpenApiDocsTest` | Obecność ścieżek, operationId, parametrów i schematów odpowiedzi |
-| Web | Vitest, Testing Library, jsdom | Interakcje formularzy, stany ekranów, filtrowanie, obliczenia raportów i definicje eksportów |
-| Mobile | `flutter test`, testy widgetów i warstwy danych | Przepływy ekranu, mapowanie DTO, stan zależny od konta/profilu i obsługa błędów |
-| Spójność narzędzi | formatowanie, lint, analiza statyczna, typecheck | Błędy składni i typów, niekonsekwentne formatowanie, ostrzeżenia analizatorów |
-| Weryfikacja ręczna | panel + emulator/urządzenie + backend | Integracja usług, faktyczny rendering, uprawnienia systemowe, pobieranie plików i druk |
+| Architektura backendu | Spring Modulith, ArchUnit | Moduły, cykle i dostęp do typów |
+| Backend i HTTP | JUnit, Spring Boot, MockMvc, Mockito | Reguły, walidacja, autoryzacja i odpowiedzi |
+| Persistencja | Testcontainers PostgreSQL 18 | Migracje, SQL, ograniczenia i transakcje |
+| Kontrakt API | `OpenApiDocsTest` | Ścieżki, operationId, parametry i schematy |
+| Web | Vitest, Testing Library, jsdom | Formularze, stany ekranów, filtry, obliczenia i eksporty |
+| Mobile | `flutter test` | Widgety, DTO, stan konta/profilu i błędy API |
+| Analiza statyczna | Format, lint, typecheck, `flutter analyze` | Spójność i błędy kodu |
+| Integracja | Panel, emulator/telefon i backend | Usługi zewnętrzne, uprawnienia systemowe, pliki i druk |
 
-`ModuleArchitectureTest` weryfikuje zestaw 18 modułów i `modules.verify()`. To kontrola zależności kodu. Nie udowadnia samodzielnie, że każde zapytanie JDBC odczytuje wyłącznie tabele swojego właściciela; taką zgodność trzeba sprawdzać w review.
+`ModuleArchitectureTest` sprawdza 18 modułów, `modules.verify()` oraz niezależność `staff` od `identity`. Zapytania SQL i własność tabel sprawdzamy dodatkowo w review.
 
 ## Backend
 
-Wymagane: JDK 21, internet do pierwszego pobrania zależności i działający Docker dla testów Testcontainers. Wrapper z `backend/` pobiera Mavena. Na Windows odpowiednikiem `./mvnw` jest `.\mvnw.cmd`.
+Wymagane są JDK 21 i działający Docker. Z `backend/`:
 
 ```sh
-cd backend
 ./mvnw -B verify
 ```
 
-Wybrane kontrole można wykonywać oddzielnie:
+W PowerShell użyj `.\mvnw.cmd`. Przykładowe testy wybranego obszaru:
 
 ```sh
 ./mvnw '-Dtest=ModuleArchitectureTest' test
@@ -37,26 +34,22 @@ Wybrane kontrole można wykonywać oddzielnie:
 ./mvnw '-Dtest=OpenApiDocsTest' test
 ```
 
-Testy kontekstowe korzystają z `TestcontainersConfiguration` i `@ServiceConnection`. Tworzony jest jednorazowy PostgreSQL, a Flyway uruchamia migracje; nie trzeba podawać hasła do lokalnej bazy studia. `BackendApplicationTests` sprawdza m.in. brak oczekujących migracji.
+`TestcontainersConfiguration` i `@ServiceConnection` uruchamiają jednorazową bazę z rzeczywistymi migracjami. Testy korzystają z projektu Firebase `test-project` i zastępują decoder lub integracje atrapami. Timer wygaszania ofert kolejki jest wyłączony, aby test sterował czasem. Pliki testowe trafiają do `target/test-files`.
 
-W testach Firebase ma projekt `test-project`, a decoder tokenów i integracje są zastępowane tam, gdzie jest to potrzebne. Scheduler wygaszania ofert kolejki jest wyłączony w konfiguracji testowej, aby test sam ustalał moment przetwarzania. Pliki trafiają do `target/test-files`. Nie należy uruchamiać testów przez wskazanie wspólnej bazy stage.
-
-### Najważniejsze obszary regresji
-
-| Zmiana | Przykładowe testy z repozytorium |
+| Obszar | Przykładowe testy |
 |---|---|
-| Logowanie, konto i role | `AuthenticationTests`, `AccessManagementTests`, `AccountManagementTests` |
+| Konta i dostęp | `AuthenticationTests`, `AccessManagementTests`, `AccountManagementTests` |
 | Rezerwacje i kolejka | `GroupClassBookingTests`, `GroupClassCancellationTests`, `GroupClassWaitlistTests` |
 | Karnety i historia | `CustomerPassTests`, `PassHistoryTests`, `OwnMakeupCreditTests` |
-| Powiadomienia i preferencje | `NotificationTests`, `NotificationEventTests`, `NotificationPreferenceTests` |
+| Powiadomienia | `NotificationTests`, `NotificationEventTests`, `NotificationPreferenceTests` |
 | Załączniki | `MessageAttachmentTests`, `AttachmentUploadLimitTests`, `AttachmentDownloadServerTests` |
 | Stałe grupy | `TrainingGroupTests` |
 | Historia wydarzenia | `EventHistoryTest` |
 | Raporty i rozliczenia | `TrainerHoursReportTests`, `TrainerSettlementsTests` |
 
-To przykłady testów dobranych do obszaru, a nie deklaracja pełnego pokrycia. Przy zmianie procesu trzeba wybrać także testy sąsiednich modułów i przebieg końcowy w obu klientach.
+Przy zmianie procesu uruchom także testy współpracujących modułów, np. po zmianie odwołania zajęć sprawdź księgę karnetu i powiadomienia.
 
-## Web
+## Panel webowy
 
 Z `web/`:
 
@@ -69,17 +62,15 @@ npm test
 npm run build
 ```
 
-Te polecenia odpowiadają Web CI. `npm ci` odtwarza wersje z `package-lock.json`; samo pobranie zmian Git nie instaluje nowej biblioteki.
-
-Przykład zawężenia testów:
+Zawężenie testów raportów i rozliczeń:
 
 ```sh
 npm test -- src/test/trainerHours.test.tsx src/test/trainerSettlements.test.tsx src/test/trainerHoursExport.test.ts
 ```
 
-Testy jsdom sprawdzają logikę i interakcje, ale nie zastępują otwarcia wygenerowanego PDF, oceny wydruku, zachowania przeglądarkowej blokady pobrań/okien ani rzeczywistej komunikacji z Firebase. Kolory, rozmiary i układ na małym ekranie trzeba obejrzeć w przeglądarce.
+Testy jsdom sprawdzają interakcje i logikę. W przeglądarce sprawdź dodatkowo układ, wygenerowany PDF, druk oraz pobieranie plików.
 
-## Mobile
+## Aplikacja mobilna
 
 Z `mobile/`:
 
@@ -90,57 +81,64 @@ flutter analyze
 flutter test
 ```
 
-Przykładowo: `flutter test test/features/trainings/class_sheet_test.dart`. Lokalizacje są generowane przy instalacji zależności.
+Pojedynczy test: `flutter test test/features/trainings/class_sheet_test.dart`.
 
-Mobile CI nie uruchamia Android Gradle ani Xcode. Po zmianie pluginu, manifestu, uprawnień, FCM lub kodu natywnego trzeba dodatkowo zbudować właściwy wariant i sprawdzić go na urządzeniu. Debug Androida lokalnie:
+Po zmianie pluginu, manifestu, uprawnień lub kodu natywnego wykonaj też build urządzenia:
 
 ```sh
 flutter build apk --debug --dart-define-from-file=env/dev.json
 ```
 
-Testy widgetów mogą pracować z `NoPushMessaging` lub atrapą API. To celowe oddzielenie logiki ekranu od usług zewnętrznych. Działająca atrapa nie potwierdza konfiguracji APNs, tożsamości projektu Firebase, systemowych zezwoleń lub stanu konkretnego urządzenia.
+Widgety używają atrap API i `NoPushMessaging`. Dostawę FCM oraz zachowanie po kliknięciu powiadomienia sprawdź na urządzeniu, dla aplikacji otwartej, w tle i uruchamianej z powiadomienia. iOS wymaga konfiguracji APNs.
 
-## Minimalny plan akceptacji zintegrowanej
+## Baza i infrastruktura
 
-Test wykonuje się na nazwanym środowisku testowym i kontach o znanych rolach. Zapisuje się commit, datę, scenariusz oraz wynik. Osobna baza zachowuje powtarzalność i pozwala nie naruszać danych innej osoby.
+Z katalogu głównego:
 
-| Scenariusz | Warunek / działanie | Oczekiwany wynik |
+```sh
+git fetch origin main
+python scripts/check_db_numbering.py --base origin/main
+docker compose --env-file .env.example config --quiet
+terraform fmt -check -recursive infrastructure
+```
+
+Migrację sprawdź na pustej bazie i przy aktualizacji poprzedniej wersji. Dla Terraform wykonaj `terraform validate` po inicjalizacji providerów, a przed zmianą środowiska przejrzyj `terraform plan`.
+
+## Scenariusze integracyjne
+
+Użyj oddzielnej bazy testowej i kont o znanych rolach. Zapisz środowisko, commit, dane wejściowe oraz wynik.
+
+| Scenariusz | Działanie | Oczekiwany wynik |
 |---|---|---|
-| Logowanie i status | Aktywne konto oraz konto zawieszone / oczekujące | Właściwy dostęp i czytelna odmowa; administrator tylko w panelu |
-| Rodzic | Rezerwacja dla dziecka, potem przełączenie profilu | Operacja i saldo dotyczą dziecka, dane innego profilu nie są użyte |
-| Rezerwacja | Dwie równoległe próby na ostatnie miejsce | Brak przekroczenia pojemności; aktualny wynik w obu widokach |
-| Karnet | Wybór uprawnionego karnetu, anulowanie w/po terminie | Konsekwencja zgodna z zapisaną polityką i historią; brak podwójnego obciążenia |
-| Kolejka | Zwolnienie miejsca, oferta z potwierdzeniem i jej wygaśnięcie | Właściwa osoba, termin i dalsze przekazanie; niespełniający warunków nie dostaje miejsca |
-| Personalny | Trener potwierdza; klient zgłasza niezgodność w oknie albo go nie kwestionuje | Spójny status i rozliczenie; administrator widzi zgłoszoną sprawę do decyzji; nie ma osobnego wymaganego potwierdzenia klienta |
-| Urlop | Wybrane i odznaczone zajęcia, konsultacja | Zastępstwa dla wybranych; pozostałe wyraźnie do decyzji administratora |
-| Dokumenty i zdrowie | Wymagana zgoda, brak dostępu trenera do zdrowia | Brak obejścia przez samą zmianę UI; dane są filtrowane na serwerze |
-| Komunikacja | Tekst, plik, zdjęcie, opuszczenie rozmowy i usunięcie wiadomości | Poprawny dostęp, metadane i pobranie; brak odczytu cudzego załącznika |
-| Powiadomienia | Skrzynka, wyłączony push typu, brak urządzenia, kliknięcie push | Skrzynka pozostaje spójna z preferencjami; poprawny ekran i rola |
-| Raporty | Miesiąc, własny zakres, zmiana strefy / granica dnia | Spójne filtry, sumy, dane historyczne i eksport |
-| Rozliczenie | Zamrożenie godzin, zmiana grafiku, korekta, wpis wypłaty | Zapisane rozliczenie zachowuje uzgodnioną wersję; historia wypłat i kwot jest czytelna |
+| Dostęp | Logowanie kont aktywnych, zawieszonych i oczekujących | Właściwy dostęp i czytelna odmowa |
+| Rodzic | Zapis dziecka i przełączenie profilu | Rezerwacja i saldo właściwego uczestnika |
+| Ostatnie miejsce | Równoległe próby rezerwacji | Pojemność zachowana, spójny wynik obu klientów |
+| Karnet | Odwołanie w terminie i po terminie | Skutek zgodny z polityką i księgą |
+| Kolejka | Zwolnienie, potwierdzenie i wygaśnięcie oferty | Miejsce trafia do właściwej uprawnionej osoby |
+| Personalny | Potwierdzenie trenera i zgłoszenie niezgodności | Rozliczenie zgodne ze stanem; sprawa dostępna administratorowi |
+| Urlop | Zaznaczone i odznaczone zajęcia oraz konsultacja | Zastępstwa dla wybranych, pozostałe do decyzji administratora |
+| Dokumenty i zdrowie | Wymagana zgoda i konto trenera bez uprawnienia | Backend egzekwuje dostęp |
+| Rozmowa | Wysłanie i pobranie załącznika, opuszczenie rozmowy | Poprawna widoczność i autoryzacja |
+| Powiadomienia | Preferencje kanałów, brak urządzenia, kliknięcie push | Właściwa skrzynka, wynik dostawy i przejście |
+| Raport | Miesiąc, własny zakres i granica dnia | Spójne filtry, sumy i eksport |
+| Rozliczenie | Potwierdzenie odbycia po zapisaniu podstawy, korekta i wypłata | Zachowana podstawa i historia rozliczenia |
 
-Opis konkretnego działania znajduje się w [przepływach biznesowych](Business-workflows), [przepływach modułów](Module-workflows) i [rozliczeniach](Reporting-and-settlements). Testy powinny obejmować powodzenie, odmowę dostępu, błąd walidacji, pusty wynik, utratę połączenia i konflikt wersji tam, gdzie dany przypadek występuje.
+Każdy zmieniony przepływ sprawdź również dla błędów walidacji, odmowy dostępu, pustych danych i przerwanego połączenia. Jeżeli używa wersji obiektu, zasymuluj równoczesną edycję i ponów operację po odświeżeniu.
 
-## Kontrole dokumentacji i konfiguracji
+## Kontrole CI i odbiór zmiany
 
-Podczas przygotowania tej wersji Wiki wykonano lekkie kontrole lokalne na wskazanym commicie:
+Backend CI uruchamia numerację, Maven `verify` i build obrazu. Web CI wykonuje format, lint, typecheck, testy i build. Mobile CI wykonuje format, analizę i testy Dart. Szczegóły wyzwalaczy są w [CI/CD](CI-CD-process).
 
-| Kontrola | Wynik |
-|---|---|
-| `python scripts/check_db_numbering.py --base origin/main` | Poprawna numeracja: 31 migracji, ostatnia V32; 32 seedy, ostatni 35 |
-| `docker compose --env-file .env.example config --quiet` | Konfiguracja Compose daje się zinterpretować |
-| `terraform fmt -check -recursive infrastructure` | Poprawne formatowanie konfiguracji |
-| Budowanie obrazu backendu z 22b98bc | Sukces pakowania `mvn package -DskipTests`; bez wykonania testów w tym buildzie |
-| Nowa, osobna baza i start backendu | Zastosowane migracje do V32; aplikacja wystartowała |
-| `GET /v3/api-docs` | Dostępna specyfikacja OpenAPI 3.1.0 |
-| Health i anonimowe żądania dostępu | Health 200; `/api/v1/me` i `/api/v1/accounts` bez JWT: 401; wewnętrzny job bez OIDC: 401 |
-| Nawigacja Wiki i źródła | 406 wewnętrznych odnośników i 253 odnośniki do plików/katalogów źródłowych - wskazane strony i ścieżki istnieją |
-| Diagramy Wiki | 14 diagramów przechodzi parsowanie Mermaid; ocenę wyświetlania na GitHubie należy odróżniać od kontroli składni |
-| Katalogi API i wymagań | Zgodne z OpenAPI i enumem: 286 operacji, 108 kodów głównych; macierz obejmuje wszystkie 116 issue oznaczonych `story` w badanym backlogu |
+Zmiana jest gotowa do odbioru, gdy:
 
-Te wyniki **nie oznaczają** zaliczenia pełnej regresji Maven/Vitest/Flutter, integracji obu klientów ani wdrożenia i odtworzenia stage w ramach opracowania dokumentacji. Aktualne wyniki automatycznych przebiegów należy sprawdzić w [GitHub Actions](https://github.com/studioforyou/zpi-studio/actions).
+- realizuje kryteria issue i zachowuje istniejące przepływy;
+- przechodzą właściwe testy i kontrole CI;
+- integrację sprawdzono na przeznaczonym do tego środowisku;
+- migracja działa na danych istniejących i nowej bazie;
+- dokumentacja odpowiada zmienionemu zachowaniu;
+- zespół zatwierdził review.
 
-Nie ma w repozytorium zadeklarowanego progu pokrycia, zmierzonego SLA, wyniku testów obciążeniowych ani pełnego automatycznego E2E obu klientów. Zestaw testów i zasady review są mechanizmem kontroli, nie gwarancją braku błędów.
+W PR-ze podaj wykonane komendy, wynik oraz sposób ręcznego sprawdzenia. Wyniki automatycznych przebiegów są dostępne w [GitHub Actions](https://github.com/studioforyou/zpi-studio/actions).
 
 ## Źródła
 

@@ -8,13 +8,13 @@ API jest generowane z kontrolerów i DTO przez springdoc. Na uruchomionym backen
 - `GET /swagger-ui.html` - interaktywny opis;
 - [katalog operacji](API-catalogue) - przegląd wersji dokumentowanej w tej Wiki.
 
-Z aktualnego commita wygenerowano **232 ścieżki, 286 operacji HTTP i 347 schematów**. Katalog nie jest obietnicą, że każda adnotacja opisuje wszystkie możliwe odpowiedzi. Reguły dostępu i zachowanie w błędach trzeba czytać razem z [Security](Security), [kodami błędów](API-Error-codes) i testami.
+Specyfikacja opisuje parametry, ciała żądań i odpowiedzi. Wspólne reguły dostępu opisuje [bezpieczeństwo](Security), a zachowanie w sytuacjach błędnych [katalog kodów błędów](API-Error-codes).
 
 Operacje biznesowe są pod `/api/v1`. Wyjątki techniczne to m.in. `/api/ping`, `/actuator/health` i `/internal/jobs/notifications/run`. Konfiguracja OpenAPI obejmuje ścieżki `/api/**`, zatem zadania wewnętrzne i health opisano osobno.
 
-## Uwierzytelnienie - rzeczywisty przepływ
+## Uwierzytelnienie
 
-Aplikacje logują użytkownika przez **Firebase Authentication SDK**. Do API przesyłają Firebase **ID token**, nie własny access token wystawiany przez Spring Boot:
+Aplikacje logują użytkownika przez **Firebase Authentication SDK**. Do żądań API dołączają Firebase **ID token**:
 
 ```http
 GET /api/v1/me
@@ -24,9 +24,9 @@ Accept: application/json
 
 Backend sprawdza token, wiąże jego `sub` z `identity_link.external_uid` i pobiera status, role i uprawnienia z PostgreSQL. `GET /api/v1/me` zwraca kontekst konta, a nie tokeny. Firebase SDK zajmuje się odnawianiem swojego ID tokenu; obecne klienty traktują odpowiedź `401` API jako utratę sesji.
 
-**Nie ma zaimplementowanych backendowych endpointów `/api/v1/auth/login`, `/auth/refresh`, `/auth/logout` ani `/auth/register`**, które opisywała poprzednia Wiki. Obecność tabeli `local_credential` w schemacie nie zmienia tego faktu.
+Logowanie, reset hasła i odnawianie tokenu odbywają się przez Firebase. Backend udostępnia kontekst konta oraz operacje biznesowe.
 
-| Klasa żądania | Dowód dostępu |
+| Klasa żądania | Wymagany dostęp |
 | --- | --- |
 | Standardowe API | Ważny Firebase ID token, aktywne konto, wymagane role/uprawnienia i relacja do zasobu. |
 | `GET /api/v1/me` | Ważny Firebase ID token; można odczytać również stan nieaktywnego konta. Brak konta aplikacyjnego daje `403 ACCOUNT_NOT_FOUND`. |
@@ -34,7 +34,7 @@ Backend sprawdza token, wiąże jego `sub` z `identity_link.external_uid` i pobi
 | Health, ping, Swagger/OpenAPI | Publiczne ścieżki wskazane w SecurityConfig. |
 | `/internal/**` | Google OIDC konta Cloud Scheduler, osobny wystawca i audience. Firebase ID token nie wystarcza. |
 
-Nieistniejąca ścieżka w chronionej części może bez uwierzytelnienia odpowiedzieć `401`, zanim MVC rozstrzygnie dopasowanie kontrolera. O dostępności operacji świadczy kontrakt i kod, nie sam wynik takiej próby.
+Kontrola uwierzytelnienia chronionej ścieżki poprzedza wybór kontrolera. Żądanie bez tokenu może więc otrzymać `401` także dla błędnego adresu.
 
 ## Format danych
 
@@ -50,7 +50,7 @@ Nieistniejąca ścieżka w chronionej części może bez uwierzytelnienia odpowi
 | Kwoty | Całkowite jednostki podrzędne oraz waluta, np. 12000 odpowiada 120,00 PLN. Konkretne nazwy pól wynikają z DTO. |
 | Wartości opcjonalne | W konfiguracji Jackson pola `null` są obecne; nie utożsamiać `null` z zerem, pustym tekstem albo pominięciem pola w aktualizacji. |
 
-Rodzaje wydarzeń w tej wersji to `CLASS`, `WORKSHOP`, `PERSONAL_TRAINING`, `CONSULTATION` i `BLOCK`. Historyczny przykład `GROUP_CLASS` z poprzedniej Wiki nie jest wartością obecnego `EventKind`.
+Rodzaje wydarzeń to `CLASS`, `WORKSHOP`, `PERSONAL_TRAINING`, `CONSULTATION` i `BLOCK`.
 
 ## Odpowiedzi i listy
 
@@ -66,7 +66,7 @@ Najprostsza lista używa obiektu `{"items": [...]}`. Rosnące listy stronicowane
 }
 ```
 
-Numer strony jest liczony od zera. Domyślne `20` i maksimum `100` występują w standardowej konfiguracji, lecz nie należy narzucać stronicowania każdej operacji: kalendarze stosują okno czasu, wiadomości i załączniki kursory, a wybrane słowniki zwracają listę bez stron. Obsługa `sort` również zależy od endpointu.
+Numer strony jest liczony od zera. Standardowa konfiguracja przyjmuje rozmiar `20` i maksimum `100`. Kalendarze stosują okno czasu, wiadomości i załączniki kursory, a wybrane słowniki zwracają listę bez stron. Parametry stronicowania i sortowania są określone dla każdej operacji w OpenAPI.
 
 | Wynik | Typowy HTTP | Uwaga |
 | --- | --- | --- |
@@ -79,9 +79,9 @@ Przy filtrach wielowartościowych trzeba sprawdzić konkretny kontrakt: część
 
 ## Kontekst profilu i autoryzacja obiektu
 
-Nowe API klienta używa przede wszystkim ścieżek `/api/v1/me/profiles/{profileId}/…`. Trener pracuje m.in. pod `/api/v1/me/trainees` i `/api/v1/me/schedule-events`. Administrator korzysta z zasobów zarządczych, np. `/api/v1/customers`, `/api/v1/accounts` i `/api/v1/schedule-events`.
+API klienta używa przede wszystkim ścieżek `/api/v1/me/profiles/{profileId}/…`. Trener pracuje m.in. pod `/api/v1/me/trainees` i `/api/v1/me/schedule-events`. Administrator korzysta z zasobów zarządczych, np. `/api/v1/customers`, `/api/v1/accounts` i `/api/v1/schedule-events`.
 
-Sam wybór profilu w UI lub znajomość UUID nie daje dostępu. Backend ustala konto wykonujące operację z uwierzytelnienia i sprawdza własność, opiekę albo przypisanie trenera. Nie wysyła się dodatkowego nagłówka „aktywny profil”, któremu serwer miałby ufać bez sprawdzenia.
+Backend ustala konto wykonujące operację z tokenu. Dla wskazanego `profileId` sprawdza własność, opiekę albo przypisanie trenera. Profil wybrany w interfejsie określa kontekst działania, a uprawnienie do niego jest weryfikowane przy każdym żądaniu.
 
 ## Walidacja, konflikty i ponowienia
 
@@ -108,17 +108,17 @@ Po utracie połączenia przy POST nie należy zakładać ani sukcesu, ani poraż
 
 `instance` wskazuje żądaną ścieżkę. `code` jest stabilnym identyfikatorem dla klienta; tekst `detail` nie jest kluczem logiki biznesowej ani gotowym polskim komunikatem. `VALIDATION_FAILED` dodaje tablicę `errors` z polem i kodem walidacji. Błędy dziedziny mogą dodawać własne właściwości, np. listę wymagań do świadomego nadpisania przez administratora.
 
-Szczegóły nieoczekiwanych błędów serwera są logowane, a odpowiedź 5xx ma ogólny opis. Pełny katalog zaimplementowanych nazw znajduje się na stronie [API-Error-codes](API-Error-codes); nie zawiera dawnych nazw wyłącznie planowanych.
+Szczegóły nieoczekiwanych błędów serwera są logowane, a odpowiedź 5xx ma ogólny opis. Nazwy i znaczenia kodów zawiera [katalog błędów](API-Error-codes).
 
 ## Pliki i wiadomości
 
-Nie ma publicznego, ogólnego uploadu `POST /api/v1/files` opisywanego w starej Wiki. W obecnym zakresie pliki są częścią wiadomości. Wysyłka ma kontrakt JSON lub multipart określony w kontrolerze rozmów; pobranie odbywa się przez ścieżkę wiadomości i załącznika:
+Pliki są załącznikami wiadomości. Wysyłka ma kontrakt JSON lub multipart określony w kontrolerze rozmów; pobranie odbywa się przez ścieżkę wiadomości i załącznika:
 
 `/api/v1/me/conversations/{conversationId}/messages/{messageId}/attachments/{attachmentId}`.
 
 Maksymalnie 5 plików w wiadomości, do 10 MiB na plik i 30 MiB dla żądania multipart. Odczyt wymaga dostępu do wiadomości. Reguły typów, miniatur i usuwania opisują [Security](Security) oraz [aplikacje](Mobile-application).
 
-## Jak sprawdzić kontrakt lokalnie
+## Pobranie specyfikacji
 
 Po [uruchomieniu backendu](Local-development):
 
@@ -131,7 +131,7 @@ Invoke-WebRequest http://localhost:8080/v3/api-docs -OutFile openapi.json
 curl -fsS http://localhost:8080/v3/api-docs -o openapi.json
 ```
 
-Plik jest wynikiem zbudowanej wersji - przed porównaniem sprawdź commit i profil środowiska. Do prób chronionych operacji dostarcz własny ID token z właściwego projektu Firebase; nie zapisuj go w Wiki ani repozytorium.
+Specyfikacja jest dostępna bez logowania. Chronione operacje wymagają ID tokenu z projektu Firebase używanego przez backend. Tokeny są danymi sesji i pozostają poza repozytorium.
 
 ## Źródła
 

@@ -1,8 +1,8 @@
 # Procesy między modułami
 
-> Przebiegi opisują `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Diagramy przedstawiają granice odpowiedzialności i najważniejsze kroki, nie każdą instrukcję SQL.
+Operacje studia często obejmują kilka modułów: zapis do grafiku wymaga finansowania, odwołanie zwalnia miejsce, a urlop wpływa na obsadę zajęć. Koordynator procesu wyznacza transakcję i kolejność blokad. Zmiany warunkujące poprawność operacji są wykonywane razem; powiadomienia zwykle powstają po zatwierdzeniu.
 
-Punkty wejścia aplikacji i zachowanie ekranów: [Procesy użytkowników](Business-workflows). Semantyka portów: [Kontrakty](Module-contracts). Dane i ograniczenia: [Model bazy](Database-model).
+Punkty wejścia i zachowanie ekranów opisują [Procesy użytkowników](Business-workflows). Szczegóły współpracy i danych: [Kontrakty](Module-contracts), [Model bazy](Database-model).
 
 ## 1. Rezerwacja miejsca finansowanego karnetem lub odróbką
 
@@ -34,12 +34,12 @@ sequenceDiagram
     B-->>U: Rezerwacja i aktualne dane
 ```
 
-Ważne własności:
+Spójność rezerwacji:
 
-- Wstawienie rezerwacji przed przypięciem finansowania jest celowe: klucze obce i blokady karnetu nie powinny tworzyć zakleszczenia dwóch równoległych operacji.
+- Wstawienie rezerwacji przed przypięciem finansowania zachowuje kolejność kluczy obcych i blokad karnetu, ograniczając ryzyko zakleszczenia równoległych operacji.
 - Karnet z wejściami traci wejście już przy rezerwacji. Późniejsze oznaczenie udziału nie zmniejsza salda drugi raz.
 - Aktywne oferty miejsc z kolejki zajmują pojemność. Ich wygaśnięcie jest rozpatrywane przed wpuszczeniem osoby spoza kolejki.
-- Błąd finansowania wycofuje również nową rezerwację. Nie pozostaje zwykłe „nieopłacone miejsce” jako przypadkowy skutek połowy operacji.
+- Błąd finansowania wycofuje nową rezerwację razem ze zmianami salda.
 - Oddzielna ścieżka administratora pozwala świadomie zaakceptować wskazane problemy, w tym brak finansowania. Zapis trenera stosuje zwykłe reguły bez takich nadpisań.
 
 Źródła: [rezerwacja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupClassBookingService.java), [reguły udziału](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/ParticipationRules.java), [rezerwacja przez kadrę](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/StaffBookingService.java).
@@ -55,7 +55,7 @@ Odwołanie grupowej rezerwacji odbywa się w tej samej transakcji co rozliczenie
 5. W trybie natychmiastowym pierwsza uprawniona osoba dostaje rezerwację. W trybie oferty miejsce jest trzymane do `offer_expires_at`, nie dłużej niż do zamknięcia zapisów.
 6. Powiadomienie o ofercie lub przyznaniu miejsca powstaje po zatwierdzeniu transakcji.
 
-Kolejka jest uporządkowana przez `(created_at, id)`. Osoba, która w danej chwili nie spełnia warunków, jest pomijana i zachowuje pozycję; algorytm nie obiecuje miejsca osobie z nieaktualnym karnetem kosztem reguł uczestnictwa. Potwierdzenie oferty ponownie sprawdza warunki. Wygaśnięcie i odmowa pozwalają przekazać miejsce dalej.
+Kolejka jest uporządkowana przez `(created_at, id)`. Osoba, która w danej chwili nie spełnia warunków, jest pomijana i zachowuje pozycję. Miejsce otrzymuje pierwsza osoba spełniająca warunki uczestnictwa i finansowania. Potwierdzenie oferty ponownie sprawdza te warunki. Wygaśnięcie i odmowa pozwalają przekazać miejsce dalej.
 
 Źródła: [odwołanie rezerwacji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/GroupClassBookingService.java), [awans kolejki](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/WaitlistPromotion.java), [wygaszanie ofert](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/WaitlistOfferExpiry.java).
 
@@ -65,7 +65,7 @@ Zmiana godziny, sali i prowadzącego jest operacją grafiku z wersją terminu i 
 
 | Zmiana | Skutek |
 | --- | --- |
-| Przesunięcie terminu | `ScheduleEventChanged` powoduje przesunięcie zapisanych terminów bezpłatnego odwołania o odpowiednią różnicę czasu; nie jest to podmiana całej polityki na dzisiejszą. |
+| Przesunięcie terminu | `ScheduleEventChanged` przesuwa zapisane terminy bezpłatnego odwołania o różnicę czasu, zachowując pozostałe warunki rezerwacji. |
 | Podniesienie limitu | Nowe wolne miejsca publicznych zajęć są w pierwszej kolejności przekazywane do kolejki. |
 | Obniżenie limitu | Liczba już zajętych miejsc, w tym nadal ważnych ofert kolejki, jest sprawdzana pod blokadą terminu. |
 | Zmiana sali/prowadzącego | Utrwalana jest historia zmiany i komunikaty dla zainteresowanych uczestników/kadry. |
@@ -89,7 +89,7 @@ sequenceDiagram
     N->>N: Powiadomienia i próby push
 ```
 
-Dla automatycznego odwołania zbyt małej grupy osobny koordynator `ClassAutoCancellation` stosuje politykę i może zostać pominięty przez `force_run` terminu lub wyłączenie reguły dla grupy. Nie należy utożsamiać wszystkich przyczyn `ScheduleEventCancelled`: odwołanie przez klienta i zbyt mała liczba uczestników mają własne ścieżki rozliczenia.
+Automatyczne odwołanie zbyt małej grupy prowadzi osobny koordynator `ClassAutoCancellation`. Stosuje politykę minimum uczestników; `force_run` terminu lub wyłączenie reguły dla grupy pomija tę automatyzację. Powód `ScheduleEventCancelled` wskazuje ścieżkę rozliczenia: odwołanie przez studio, klienta i z powodu zbyt małej liczby uczestników mają odrębną obsługę.
 
 Źródła: [zmiana wystąpienia](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/OccurrenceChanges.java), [skutki dla rezerwacji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/ScheduleChangesForBooking.java), [odwołanie przez studio](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/internal/StudioEventCancellation.java), [rozliczenie w tej samej transakcji](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/StudioCancellationSettlement.java).
 
@@ -97,13 +97,13 @@ Dla automatycznego odwołania zbyt małej grupy osobny koordynator `ClassAutoCan
 
 ### Utworzenie
 
-`PersonalTrainingPlanningService` koordynuje jeden zapis obejmujący prywatny termin w `scheduling`, rezerwację w `booking`, finansowanie w `membership` i ewentualne rozpoczęcie współpracy klient-trener w `customer`. Doradcza blokada uczestnika serializuje równoległe próby zaplanowania go przez różnych trenerów. Grafik ponownie sprawdza prowadzącego i salę pod własnymi blokadami; kontrolowane są też konflikt planu uczestnika, dokumenty i karnet na dzień zajęć. Podgląd nie zastępuje walidacji przy zapisie.
+`PersonalTrainingPlanningService` koordynuje jedną transakcję obejmującą prywatny termin w `scheduling`, rezerwację w `booking`, finansowanie w `membership` i ewentualne rozpoczęcie współpracy klient-trener w `customer`. Doradcza blokada uczestnika serializuje równoległe próby zaplanowania go przez różnych trenerów. Grafik ponownie sprawdza prowadzącego i salę pod własnymi blokadami; kontrolowane są też konflikt planu uczestnika, dokumenty i karnet na dzień zajęć. Zapis zawsze ponawia walidację, ponieważ dostępność mogła się zmienić od podglądu.
 
 ### Potwierdzenie i rozliczenie udziału
 
 Trener przypisany do terminu może oznaczać obecność od jego początku do 12 godzin po końcu. „Zajęcia odbyły się” uzupełnia nieoznaczone osoby jako obecne, zapisuje potwierdzenie trenera dla personalnego terminu i oznacza go `COMPLETED`. Pierwszy zapis obecności rozlicza zarezerwowane wejście, także przy `ABSENT`; późniejsza korekta obecny/nieobecny nie zwraca wejścia automatycznie. Administrator ma osobną wersjonowaną korektę po rozpoczęciu zajęć, z historią audytu.
 
-Klient nie musi wykonywać osobnego obowiązkowego „potwierdzenia odbycia”. Może zgłosić niezgodność po zakończeniu terminu i potwierdzeniu trenera, do upływu skonfigurowanego okna od tej chwili (domyślnie 24 godziny).
+Po stronie klienta obowiązuje okno zgłoszenia niezgodności zamiast dodatkowego obowiązkowego potwierdzenia. Rozpoczyna się od potwierdzenia trenera, a zgłoszenie jest dostępne po zakończeniu terminu i przed upływem skonfigurowanego czasu, domyślnie 24 godzin.
 
 ```mermaid
 flowchart TD
@@ -120,11 +120,11 @@ flowchart TD
     I --> J
 ```
 
-Upływ okna bez sporu jest wyliczany w projekcji odczytu; nie wymaga osobnego timera przepisującego każdy rekord `OPEN` na `FINAL`. Decyzja administratora jest trwała i jednorazowa. Przy uznanym sporze sesja nadal jest rozliczona jako wykorzystana, a oddanie wejścia jest osobnym zapisem korekty. Dostępność zwrotu odróbki zależy m.in. od jej terminu ważności; nowej odróbki nie przyznaje się dowolnie dla udziału bez finansowania albo karnetu bez limitu.
+Po upływie okna projekcja odczytu wylicza efektywny stan `FINAL`, bez okresowego przepisywania każdego rekordu `OPEN`. Decyzja administratora jest trwała i jednorazowa. Przy uznanym sporze sesja pozostaje rozliczona jako wykorzystana, a zwrot wejścia jest osobnym zapisem korekty. Zwrot odróbki wymaga m.in. zachowania jej ważności. Przyznanie nowej odróbki zależy od finansowania i reguł karnetu; udział bez finansowania i karnet bez limitu nie dają dowolnego prawa do jej utworzenia.
 
 ### Odwołanie przed zajęciami
 
-Klient otrzymuje konkretny skutek (`MAKEUP_GRANTED`, `MAKEUP_RETURNED`, `ENTRY_FORFEITED` lub `NO_ENTRY`) i potwierdza go z wersją oraz parametrami ważności. Terminowe odwołanie nie gwarantuje odróbki niezależnie od produktu: polityka musi ją dopuszczać i nie może być przekroczony limit. Gdy nie ma już aktywnego udziału w personalnym terminie, grafik może zostać oznaczony jako odwołany.
+Klient otrzymuje konkretny skutek (`MAKEUP_GRANTED`, `MAKEUP_RETURNED`, `ENTRY_FORFEITED` lub `NO_ENTRY`) i potwierdza go z wersją oraz parametrami ważności. Przyznanie odróbki wymaga terminowego odwołania, dopuszczającej je polityki i dostępnego limitu. Brak odpowiedniej polityki może oznaczać `ENTRY_FORFEITED` również przy terminowym odwołaniu. Gdy nie ma już aktywnego udziału w personalnym terminie, grafik może zostać oznaczony jako odwołany.
 
 Źródła: [planowanie personalne](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingPlanningService.java), [obecność](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/AttendanceService.java), [niezgodność i odwołanie klienta](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingService.java), [decyzja administratora](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking/internal/PersonalTrainingDisputes.java), [reguły finansowania](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/internal/DefaultPersonalTrainingAccounting.java).
 
@@ -133,7 +133,7 @@ Klient otrzymuje konkretny skutek (`MAKEUP_GRANTED`, `MAKEUP_RETURNED`, `ENTRY_F
 Członkostwo jest ważne od `joined_on` do dnia poprzedzającego `left_on`. Dla aktywnej grupy i członka z włączonym `auto_book`, `GroupAutoBooking` wyszukuje terminy w horyzoncie grupy/studia i próbuje rezerwować je na pierwszym uprawnionym karnecie.
 
 - Zmiana grupy, dołączenie lub włączenie automatycznego zapisu powoduje próbę po zatwierdzeniu zmiany. Okresowe wykonanie uzupełnia brakujące miejsca.
-- Poszczególne zapisy są wykonywane w osobnych transakcjach. Brak karnetu albo pełne zajęcia jednej osoby nie są dowodem rezerwacji całej grupy.
+- Poszczególne zapisy są wykonywane w osobnych transakcjach. Brak karnetu lub pełne zajęcia powodują pominięcie konkretnego zapisu, zachowując udane rezerwacje pozostałych osób i terminów.
 - Anulowanego przez uczestnika miejsca po jego dołączeniu algorytm nie tworzy ponownie przy każdym uruchomieniu.
 - Opuszczenie grupy usuwa przyszłe miejsca zapisane jako `GROUP_AUTO` i zwraca ich finansowanie w transakcji zmiany członkostwa. Miejsca zapisane inną ścieżką pozostają.
 
@@ -150,7 +150,7 @@ Nieobecność prowadzi `staff`; operacje jej terminów i zastępstw wykonuje `sc
 5. Gdy studio wymaga decyzji, zgłoszenie ma stan `CLAIMED` do akceptacji. W przeciwnym razie kwalifikowane przejęcie zmienia przydział od razu. Administrator może też przypisać kandydata i obsłużyć wybrane zajęcia zbiorczo.
 6. Przy zapisie decyzji ponownie sprawdzane są wersje nieobecności, terminu i zgłoszenia oraz aktualna dostępność; podgląd kandydata nie jest trwałą rezerwacją jego czasu.
 
-**Odznaczone zajęcia oraz rodzaje inne niż `CLASS`/`PERSONAL_TRAINING` wymagają ręcznej decyzji.** Dotyczy to także konsultacji i warsztatów. Zatwierdzenie urlopu nie oznacza automatycznego odwołania ich ani zapewnienia im zastępcy. Zamknięcie nieobecności zamyka powiązane otwarte zgłoszenia; istniejącego, zatwierdzonego już przydziału nie należy traktować jak oczekującej kandydatury.
+**Odznaczone zajęcia oraz rodzaje inne niż `CLASS`/`PERSONAL_TRAINING` wymagają ręcznej decyzji.** Dotyczy to także konsultacji i warsztatów. Po zatwierdzeniu urlopu pozostają w grafiku do obsługi przez administratora. Zamknięcie nieobecności zamyka powiązane otwarte zgłoszenia; zatwierdzony już przydział zastępcy pozostaje odrębną, wykonaną decyzją.
 
 Odrzucenie lub wycofanie kandydatury zamyka jej rekord i może utworzyć nowe otwarte zgłoszenie, zamiast usuwać historię. Przesunięcie zajęć poza okres urlopu i odwołanie terminu obsługują odpowiednie synchroniczne reakcje grafiku.
 
@@ -158,24 +158,24 @@ Odrzucenie lub wycofanie kandydatury zamyka jej rekord i może utworzyć nowe ot
 
 ## 7. Zakup karnetu i symulowana płatność
 
-`payments.PassOrderService` sprawdza prawo zakupu dla profilu, akceptację warunków i wybrany początek ważności. Tworzy zamówienie z jedną pozycją i przez `PassPurchases` karnet `PENDING_PAYMENT`. Osobne `payWithMock` blokuje zamówienie, zapisuje symulowaną płatność `MOCK`, oznacza zamówienie jako opłacone i aktywuje lub planuje karnet - w jednej transakcji.
+`payments.internal.PassOrderService` sprawdza prawo zakupu dla profilu, akceptację warunków i wybrany początek ważności. Tworzy zamówienie z jedną pozycją i przez `PassPurchases` karnet `PENDING_PAYMENT`. Osobne `payWithMock` blokuje zamówienie, zapisuje symulowaną płatność `MOCK`, oznacza zamówienie jako opłacone i aktywuje lub planuje karnet - w jednej transakcji.
 
-Nie ma w tym przepływie strony operatora, prawdziwego obciążenia konta, potwierdzenia banku ani działającego webhooka. Dane tabeli `payment_webhook_event` nie oznaczają takiej integracji. Ponowna próba opłacenia zamówienia już po zmianie statusu jest odrzucana.
+Płatność `MOCK` symuluje potwierdzenie zakupu bez obciążenia rachunku i komunikacji z bankiem. `payment_webhook_event` jest przygotowaną strukturą pod integrację z operatorem, bez działającej obsługi webhooków. Ponowna próba opłacenia opłaconego zamówienia kończy się `ORDER_NOT_PAYABLE`.
 
 Źródła: [zamówienie i MOCK](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/payments/internal/PassOrderService.java), [kontrakt tworzenia i aktywacji karnetu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership/PassPurchases.java).
 
 ## 8. Raport godzin a zatwierdzone rozliczenie
 
-Odczyt raportu łączy dane przez kontrakty. `scheduling.ScheduledEvents.findFinishedStaffWork` zwraca zakończone, nieodwołane zajęcia z faktyczną kadrą instancji, także konsultacje. Każda osoba prowadząca lub asystująca dostaje pełen czas tego przydziału. Sam raport nie jest zatwierdzonym zobowiązaniem do wypłaty.
+Raport pobiera dane przez kontrakty odczytu. `scheduling.ScheduledEvents.findFinishedStaffWork` zwraca zakończone, nieodwołane zajęcia z faktyczną kadrą instancji, także konsultacje. Każda osoba prowadząca lub asystująca otrzymuje pełen czas tego przydziału. Raport pokazuje bieżącą podstawę godzinową; zobowiązanie do wypłaty powstaje w osobnym zatwierdzonym rozliczeniu.
 
 Przy akceptacji rozliczenia `reporting` ponownie oblicza zestawienie i porównuje odcisk danych z zaakceptowanym podglądem. Zapisuje nagłówek pracownika/miesiąca oraz pierwszą rewizję: kwotę ustaloną ręcznie, wybór uwzględnienia niepotwierdzonych godzin, snapshot raportu i autora. Późniejsze zmiany grafiku nie nadpisują tego snapshotu.
 
 Korekta dopisuje rewizję. Rejestracja wypłaty dopisuje pozycję ewidencji; jej wycofanie dopisuje pozycję odwracającą. Blokada nagłówka i `version` chronią równoległe decyzje, a `operationId` pozwala rozpoznać zgodne powtórzenie żądania. Nie można wypłacić więcej niż pozostała kwota ani skorygować należności poniżej już zarejestrowanych wypłat. Nowy snapshot może być świadomie pobrany przy korekcie; sama korekta kwoty nie musi zmieniać pierwotnego zestawienia.
 
-**Zapis wypłaty nie wysyła pieniędzy.** Nie jest to integracja księgowa ani naliczanie podatków. Ewidencja i wydruk pomagają administratorowi udokumentować ustalenia i wykonane płatności.
+**Wypłata jest zapisem ewidencyjnym wykonanej płatności.** Ewidencja i wydruk dokumentują ustalenia administratora z pracownikiem. Przelew, naliczenie podatków i księgowanie odbywają się poza aplikacją.
 
 Źródła: [godziny z przydziałów terminu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/scheduling/ScheduledEvents.java), [raport godzin](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerHoursReport.java), [akceptacje, korekty i wypłaty](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerSettlements.java), [trwała ewidencja](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/reporting/internal/TrainerSettlementStore.java).
 
 ## Weryfikacja procesów
 
-Źródłem przypadków regresyjnych są [testy backendu](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/test/java/studioforyou/pl/backend): rezerwacje/kolejki, obecność, odwołania personalne, spory, automatyczne grupy, nieobecności i zastępstwa, raporty i rozliczenia mają odrębne testy. Opis tych scenariuszy nie jest deklaracją, że w ramach pisania dokumentacji wykonano wszystkie testy lub akceptację na prawdziwym urządzeniu. Polecenia i aktualny zakres weryfikacji: [Testy i jakość](Testing-and-quality).
+[Testy backendu](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/test/java/studioforyou/pl/backend) obejmują odrębne scenariusze rezerwacji i kolejek, obecności, odwołań personalnych, sporów, automatycznych zapisów grup, nieobecności i zastępstw oraz raportów i rozliczeń. Sprawdzają reguły procesu, skutki błędów i wybrane przypadki współbieżności. Zakres kontroli i polecenia: [Testy i jakość](Testing-and-quality).

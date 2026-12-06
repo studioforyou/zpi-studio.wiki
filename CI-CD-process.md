@@ -1,101 +1,104 @@
-# CI/CD i sposób wydawania zmian
+# CI/CD
 
-> Stan: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026.
+Trzy workflow sprawdzają pull requesty, a Backend CD wdraża backend na stage. Konfiguracja jest w `.github/workflows/`.
 
-Repozytorium ma cztery workflow GitHub Actions. Trzy weryfikują PR-y, jeden publikuje backend na stage. Testowanie, zbudowanie artefaktu i wdrożenie są oddzielnymi czynnościami.
+## Kontrole pull requestów
 
-## Rzeczywiste bramki CI
+| Workflow | Wyzwalacz | Kontrole |
+|---|---|---|
+| Backend CI | PR zmieniający `backend/**` albo `backend-ci.yml` | Numeracja migracji i seedów; Temurin 21; `./mvnw -B verify` z Testcontainers; `docker build` |
+| Mobile CI | PR do `main` zmieniający `mobile/**` albo `mobile-ci.yml` | Flutter 3.47.7; zależności; format; `flutter analyze`; `flutter test` |
+| Web CI | PR do `main` zmieniający `web/**` albo `web-ci.yml` | Node z `.nvmrc`; `npm ci`; Prettier; oxlint; TypeScript; Vitest; bundle staging |
 
-| Workflow | Kiedy się uruchamia | Kroki | Czego nie robi |
-|---|---|---|---|
-| Backend CI | PR zmieniający `backend/**` albo sam `backend-ci.yml` | Sprawdzenie numeracji migracji/seedów względem gałęzi bazowej; Temurin 21; `./mvnw -B verify` z Testcontainers; sprawdzenie `docker build` | Nie wdraża backendu |
-| Mobile CI | PR do `main` ze zmianą `mobile/**` albo `mobile-ci.yml` | Flutter 3.47.7; `flutter pub get`; kontrola formatu; `flutter analyze`; `flutter test` | Nie buduje APK/AAB/IPA i nie publikuje w sklepach |
-| Web CI | PR do `main` ze zmianą `web/**` albo `web-ci.yml` | Node z `web/.nvmrc`; `npm ci`; Prettier; oxlint; TypeScript; Vitest; bundle Vite staging | Nie hostuje panelu i nie wysyła bundla |
-| Backend CD | push na `main` ze zmianą `backend/**` albo `backend-cd.yml` | WIF; budowanie obrazu; push do Artifact Registry; nowa rewizja Cloud Run stage | Nie wdraża Terraform ani osobnego środowiska prod |
+CI anuluje wcześniejszy przebieg tego samego PR-a po nowszym pushu. Filtry ścieżek dobierają właściwy zestaw kontroli. Dla zmian Compose, Terraform lub skryptów uruchom dodatkowo kontrole opisane w [strategii testów](Testing-and-quality).
 
-Każdy workflow CI anuluje wcześniejszy przebieg tego samego PR-a po nowszym pushu. Backend CD ma jedną grupę współbieżności i `cancel-in-progress: false`, więc nie przerywa bieżącego wdrożenia kolejnym pushem.
+Mobile CI sprawdza kod Dart i widgety. Zmiany natywne wymagają także buildu Androida lub iOS. Web CI tworzy bundle; publikację panelu wykonuje się osobno.
 
-Filtry ścieżek mają znaczenie: zmiana tylko głównego Compose, skryptów, dokumentacji lub Terraform nie jest automatycznie pełnym uruchomieniem wszystkich kontroli. W tym commicie nie ma osobnego workflow Terraform, skanowania bezpieczeństwa, testów wydajności ani harmonogramu nocnych testów E2E. Takie kontrole trzeba dobrać do zmiany i wykonać osobno.
+## Przebieg zmiany
 
-## Od zadania do scalonej zmiany
+1. Utwórz gałąź z aktualnego `main` dla przypisanego issue.
+2. Przygotuj implementację, testy i dokumentację.
+3. Otwórz PR do `main` i poczekaj na właściwe kontrole.
+4. Uzyskaj review co najmniej jednej osoby z zespołu.
+5. Scal przez squash.
+6. Sprawdź zmianę na stage.
 
-Zespół pracuje na chronionym `main` i krótkich gałęziach zadaniowych. Zgodnie z [workflow zespołu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/WORKFLOW.md) PR powinien mieć spełniony zakres, odpowiednie kontrole i co najmniej jedno zatwierdzające review, a scalanie odbywa się przez squash. Format nazw określają [konwencje](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/NAMING_CONVENTIONS.md).
-
-Same pliki workflow nie ustawiają ochrony gałęzi, obowiązkowych reviewerów ani wymaganych checks. Ich wymuszenie należy sprawdzić w konfiguracji GitHub; deklaracja DoD nie jest dowodem ustawienia reguły platformy.
+Nazwy gałęzi, commitów i PR-ów określają [konwencje](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/NAMING_CONVENTIONS.md) i [workflow zespołu](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/docs/WORKFLOW.md).
 
 ```mermaid
 flowchart LR
-    Issue["Issue i kryteria akceptacji"] --> Branch["Gałąź z aktualnego maina"]
+    Issue["Issue"] --> Branch["Gałąź z main"]
     Branch --> PR["Pull request"]
-    PR --> CI["Kontrole właściwe dla zmiany"]
-    PR --> Review["Review zespołu"]
+    PR --> CI["Kontrole"]
+    PR --> Review["Review"]
     CI --> Merge["Squash do main"]
     Review --> Merge
     Merge --> Backend{"Zmiana backendu?"}
-    Backend -->|tak| Deploy["Backend CD → stage"]
-    Backend -->|nie| NoDeploy["Brak automatycznej publikacji klientów"]
-    Deploy --> Acceptance["Sprawdzenie integracji na stage"]
+    Backend -->|Tak| Build["Backend CD"]
+    Backend -->|Nie| Acceptance
+    Build --> Stage["Cloud Run stage"]
+    Stage --> Acceptance["Sprawdzenie integracji"]
 ```
 
-Dockerfile backendu wykonuje pakowanie z `-DskipTests`. To poprawia czas budowy obrazu, ale oznacza, że sam sukces `docker build` nie zastępuje testów Maven; w Backend CI te testy są osobnym, wcześniejszym krokiem.
+Backend CD uruchamia się dla zmian backendu. Dockerfile pakuje aplikację z `-DskipTests`; testy wykonuje wcześniej Backend CI w kroku Maven `verify`.
 
-## Jak działa Backend CD
+## Publikacja backendu
 
-1. Checkout commita na `main`.
-2. Pobranie krótkotrwałych poświadczeń Google przez Workload Identity Federation.
-3. Konfiguracja Docker dla `<region>-docker.pkg.dev`.
-4. Budowa obrazu `<region>-docker.pkg.dev/<project_id>/zpi-studio/backend:<github.sha>` i dodatkowego tagu `latest`.
-5. Wysłanie tagów do Artifact Registry.
-6. Wdrożenie obrazu z konkretnym SHA do `zpi-backend-<GCP_ENV>`.
-7. Uruchomienie aplikacji w nowej rewizji, w tym migracji Flyway.
+Push na `main` zmieniający `backend/**` albo `backend-cd.yml` uruchamia:
 
-`latest` jest etykietą pomocniczą. Do identyfikacji wdrożenia, diagnozy i powrotu do wcześniejszego obrazu należy używać SHA lub nazwy rewizji.
+1. Checkout commita.
+2. Uwierzytelnienie Google przez Workload Identity Federation.
+3. Konfigurację Docker dla Artifact Registry.
+4. Budowę obrazu oznaczonego SHA commita i tagiem `latest`.
+5. Wysłanie obrazu.
+6. Wdrożenie nowej rewizji `zpi-backend-<GCP_ENV>` na Cloud Run.
+7. Start aplikacji i wykonanie migracji Flyway.
 
-CD nie wykonuje samodzielnie całego zestawu testów przed deployem. Oczekuje, że poprawność została sprawdzona przed scaleniem. Nie ma w nim dodatkowego automatycznego testu scenariuszy biznesowych po wdrożeniu; wykonuje go zespół zgodnie z [planem testów](Testing-and-quality).
+Nazwa obrazu:
 
-## Konfiguracja GitHub i GCP
+```text
+<region>-docker.pkg.dev/<project_id>/zpi-studio/backend:<github.sha>
+```
 
-Workflow używa środowiska GitHub `stage`. Wymaga pięciu zmiennych:
+Do diagnozy i powrotu do wcześniejszej wersji używaj SHA lub nazwy rewizji. Backend CD ma `cancel-in-progress: false` i nie przerywa bieżącego wdrożenia kolejnym pushem.
 
-| Zmienna GitHub | Wartość / pochodzenie |
+## Konfiguracja GitHub
+
+Workflow używa środowiska `stage` z pięcioma zmiennymi:
+
+| Zmienna | Wartość |
 |---|---|
-| `GCP_PROJECT_ID` | projekt GCP dla stage |
-| `GCP_REGION` | region środowiska, domyślnie `europe-central2` w Terraform |
+| `GCP_PROJECT_ID` | Projekt GCP stage |
+| `GCP_REGION` | Region, domyślnie `europe-central2` |
 | `GCP_ENV` | `stage` |
-| `GCP_SERVICE_ACCOUNT` | e-mail konta CI/CD, output `cicd_service_account` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | pełna nazwa providera WIF, output `github_workload_identity_provider` |
+| `GCP_SERVICE_ACCOUNT` | Output Terraform `cicd_service_account` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Output Terraform `github_workload_identity_provider` |
 
-Terraform tworzy pulę i provider WIF, konto CI/CD i jego uprawnienia. Provider akceptuje tylko wskazane repozytorium oraz `refs/heads/main`. GitHub musi mieć `id-token: write`; CD ma to uprawnienie. Nie jest potrzebny długowieczny plik klucza konta CI w sekretach GitHub.
+Terraform tworzy provider WIF akceptujący wskazane repozytorium i `refs/heads/main`, konto CI oraz wymagane role. Workflow pobiera krótkotrwałe poświadczenia przez `id-token: write`.
 
-Konto CI może publikować obrazy do wskazanego Artifact Registry, wdrażać konkretną usługę Cloud Run i działać jako przypisane jej konto backendu. Konto aplikacji ma odrębne uprawnienia do bazy, Firebase, sekretów i załączników. [Infrastruktura](Infrastructure) opisuje ten podział.
+## Podział konfiguracji
 
-## Co aktualizuje Terraform, a co workflow
-
-| Obszar | Właściciel konfiguracji |
+| Element | Zarządzanie |
 |---|---|
-| Sieć, Cloud SQL, konta IAM, sekrety, bucket, Scheduler | Terraform |
-| Środowisko, połączenia i podstawowy szkielet Cloud Run | Terraform |
-| Obraz nowej rewizji backendu | Backend CD |
-| Kod aplikacji i migracje | Repozytorium aplikacji |
-| Zmienne środowiska GitHub `stage` | Konfiguracja GitHub utrzymywana przez zespół |
-| Wartość klucza Brevo | Secret Manager, dodawana poza stanem Terraform |
-| Hosting panelu i dystrybucja sklepowa mobile | Nie są jeszcze objęte workflow tego commita |
+| Sieć, Cloud SQL, IAM, bucket, sekrety i Scheduler | Terraform |
+| Ustawienia środowiska i szkielet Cloud Run | Terraform |
+| Obraz nowej rewizji | Backend CD |
+| Kod i migracje | Repozytorium aplikacji |
+| Zmienne GitHub `stage` | Konfiguracja GitHub |
+| Wartość klucza Brevo | Secret Manager |
 
-Terraform ignoruje zmiany obrazu, etykiet rewizji oraz pól klienta dopisywanych przez mechanizm wdrożenia. Dzięki temu zwykłe `terraform apply` nie powinno przywrócić początkowego obrazu demonstracyjnego.
+Terraform ignoruje zmiany obrazu i etykiet wprowadzane przy wdrożeniu, więc kolejne `apply` zachowuje obraz opublikowany przez CD.
 
-## Wdrożenie i powrót do wcześniejszej wersji
+## Kontrola wdrożenia i rollback
 
-Przed scaleniem migracji sprawdź jej zgodność z poprzednią aplikacją. Flyway nie cofa schematu po zmianie ruchu na starszą rewizję Cloud Run.
+Po wdrożeniu sprawdź healthcheck, logowanie i zmieniony scenariusz biznesowy. Jeżeli trzeba wrócić do wcześniejszej rewizji:
 
-Jeśli nowa rewizja działa źle:
+1. Ustal ostatnią poprawną rewizję.
+2. Sprawdź zgodność starej aplikacji z obecnym schematem i danymi.
+3. Skieruj ruch na wybraną rewizję.
+4. Sprawdź proces, który powodował błąd.
 
-1. Ustal SHA, nazwę nowej i ostatniej poprawnej rewizji, błąd oraz wpływ na użytkowników.
-2. Sprawdź, czy stary kod może pracować na aktualnym schemacie i danych.
-3. Po decyzji osoby utrzymującej środowisko skieruj ruch na wskazaną poprawną rewizję; komenda i kontrola są w [runbooku](Operations).
-4. Potwierdź healthcheck, logowanie i scenariusz, który zawiódł.
-5. Przygotuj naprawę w repozytorium; sam routing ruchu nie zmienia gałęzi `main` ani SQL bazy.
-
-Repozytorium nie dostarcza automatycznego rollbacku migracji, odtwarzania bazy ani procesu wydania produkcyjnego. Takiego kroku nie należy opisywać jako wykonującego się po każdym błędzie pipeline.
+Flyway pozostawia wykonane migracje także po zmianie ruchu na starszy obraz. Komendy i procedurę odtwarzania opisuje [runbook](Operations).
 
 ## Źródła
 

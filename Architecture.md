@@ -2,7 +2,7 @@
 
 ## Kontekst i kontenery
 
-StudioForYou jest monorepo z dwoma klientami i wspólnym backendem. **Modularny monolit** oznacza jedną aplikację Spring Boot wdrażaną jako całość, a nie osobne mikroserwisy komunikujące się przez HTTP. Cloud Run może uruchomić kilka instancji tej aplikacji. Wewnętrzne moduły wywołują publiczne typy Javy i publikują zdarzenia.
+StudioForYou składa się z aplikacji mobilnej, panelu administratora i wspólnego backendu, rozwijanych w jednym repozytorium. Backend jest **modularnym monolitem**: jedna aplikacja Spring Boot zawiera reguły biznesowe podzielone na moduły i jest wdrażana jako całość. Cloud Run może uruchomić kilka jej instancji. Moduły współpracują przez publiczne typy Javy i zdarzenia, korzystając ze wspólnej bazy PostgreSQL.
 
 ```mermaid
 flowchart TB
@@ -20,7 +20,7 @@ flowchart TB
     J["Cloud Scheduler"] -->|"Google OIDC, osobny łańcuch zabezpieczeń"| B
 ```
 
-Klienci kontaktują się bezpośrednio z Firebase przy logowaniu. Dane domenowe i załączniki uzyskują przez backend. Nie dostają połączenia do PostgreSQL ani publicznych adresów prywatnych plików.
+Klienci logują się przez Firebase Authentication, a następnie przesyłają ID token do backendu. Backend autoryzuje dostęp do danych domenowych i załączników. PostgreSQL i prywatne pliki są dostępne przez warstwę aplikacji, bez bezpośredniego udostępniania ich klientom.
 
 ## Technologia i odpowiedzialność
 
@@ -32,7 +32,7 @@ Klienci kontaktują się bezpośrednio z Firebase przy logowaniu. Dane domenowe 
 | `infrastructure/` | Deklaracja środowiska chmurowego. | Terraform, Cloud Run, Cloud SQL, GCS, Secret Manager, Scheduler i IAM. |
 | `scripts/` i `docs/` | Pomoc w utrzymaniu bazy i wspólne zasady zespołu. | Kontrola numerów migracji/seedów, skrypty SQL, konwencje współpracy. |
 
-Pełne wersje rozstrzygają pliki zależności i workflowy wskazanego commita. Instrukcja [uruchomienia](Local-development) zestawia kompatybilne narzędzia; nie należy instalować przypadkowych najnowszych wersji w miejsce plików blokad.
+Wersje narzędzi i bibliotek są określone w plikach zależności, plikach blokad i workflowach. Odtwarzalne środowisko korzysta z tych wersji i poleceń opisanych w [Uruchomieniu lokalnym](Local-development).
 
 ## Struktura backendu
 
@@ -47,9 +47,9 @@ Najważniejszy podział rozdziela cztery pytania:
 | Kto ma rezerwację, obecność, odwołanie lub spór? | `booking` |
 | Z jakiego karnetu/odróbki wynika uprawnienie i rozliczenie wejścia? | `membership` |
 
-[Mapa modułów](Backend-modules) zawiera pełny katalog i rzeczywistą odpowiedzialność za tabele. [Kontrakty](Module-contracts) opisują publiczne operacje, a [procesy](Module-workflows) pokazują współpracę na konkretnych przykładach.
+[Mapa modułów](Backend-modules) opisuje zakresy odpowiedzialności i dostęp do tabel. [Kontrakty](Module-contracts) określają publiczne operacje, a [procesy](Module-workflows) przedstawiają kolejność współpracy i granice transakcji.
 
-`integrations` istnieje jako zadeklarowany moduł, ale kalendarze z PR #303 nie są częścią tej wersji. `reporting` oblicza raporty i utrwala miesięczne rozliczenia oraz historię wypłat we własnych tabelach.
+`integrations` wyznacza granicę dalszych integracji i zawiera deklarację modułu. `reporting` oblicza raporty i utrwala miesięczne rozliczenia oraz historię wypłat we własnych tabelach.
 
 ## Typowy przebieg żądania
 
@@ -58,31 +58,31 @@ Najważniejszy podział rozdziela cztery pytania:
 3. Kontroler i usługa weryfikują dostęp do danego uczestnika lub terminu, walidują żądanie i uruchamiają przypadek użycia.
 4. Reguła biznesowa korzysta z danych właściwych modułów; zapis odbywa się w transakcji i respektuje ograniczenia bazy.
 5. Odpowiedź zawiera DTO, a nie encję JPA. Błąd ma ujednolicony kod i Problem Details.
-6. Zdarzenie po zatwierdzeniu może uruchomić komunikację. Awaria zewnętrznego kanału nie powinna cofać prawidłowej rezerwacji lub innej zatwierdzonej operacji.
+6. Listenery uruchamiane po zatwierdzeniu obsługują m.in. powiadomienia. Błąd takiej wysyłki podlega ponowieniu i nie cofa zatwierdzonej rezerwacji.
 
-Nie jest to osobna warstwa „API Gateway” ani rozproszona transakcja między mikroserwisami. Nazwy takie jak `*Service`, `*Store` i `*Controller` są organizacją kodu w obrębie jednej aplikacji.
+Kontrolery udostępniają API, usługi koordynują reguły i transakcje, a klasy repozytoriów i `*Store` obsługują persystencję. Ten podział jest realizowany wewnątrz poszczególnych modułów jednej aplikacji.
 
 ## Transakcje, historia i czas
 
-Rezerwacja łączy sprawdzenie terminu, dokumentów, uprawnienia i dostępności miejsca z aktualizacją ewidencji. Wykorzystuje transakcje i blokady tam, gdzie kilka żądań mogłoby przyznać to samo miejsce lub wejście. Wersja obiektu służy wykrywaniu równoczesnej edycji. Szczegóły różnią się między procesami; nie istnieje jeden globalny „idempotency key” dla każdego endpointu.
+Rezerwacja łączy sprawdzenie terminu, dokumentów, uprawnienia i dostępności miejsca z aktualizacją ewidencji. Transakcje, blokady i ograniczenia bazy chronią przed przyznaniem tego samego miejsca lub wejścia przez równoległe żądania. Wersja obiektu wykrywa równoczesną edycję. Ochrona ponowień zależy od procesu: operacje karnetowe kontrolują przydział i dziennik, a rozliczenia pracowników używają `operationId`. API nie ma globalnego klucza idempotencji.
 
-Historia karnetu, historia wydarzenia, audit kont i rewizje rozliczeń pełnią różne cele. Nie są jedną uniwersalną tabelą logów biznesowych. Rozliczenie zapisuje kopię podstawy, ponieważ późniejsza zmiana grafiku nie powinna samoczynnie zmieniać zatwierdzonej kwoty.
+Historia karnetu uzasadnia zmiany uprawnienia, audyt zapisuje wybrane działania i ich autorów, a historia terminu przedstawia zmiany grafiku. Rewizja rozliczenia utrwala zatwierdzoną podstawę godzinową i kwotę. Dzięki oddzieleniu tych zapisów późniejsza zmiana grafiku pozostawia wcześniejsze rozliczenie bez zmian.
 
-Daty zdarzeń API są chwilami czasu, a konfiguracja studia określa lokalną strefę używaną do dni, raportów i cykli. Przedział dat raportu i przedział chwil grafiku nie mają identycznego formatu. Nie należy dodawać sztywno 24 godzin tam, gdzie operacja oznacza następny lokalny dzień - zwłaszcza przy zmianie czasu.
+Terminy w API są chwilami czasu, a konfiguracja studia określa lokalną strefę używaną do dni, raportów i reguł cyklicznych. Raport operuje na lokalnych datach, grafik na przedziałach chwil. Następny lokalny dzień jest wyznaczany w strefie studia; przy zmianie czasu może oznaczać odstęp inny niż 24 godziny.
 
 ## Zdarzenia i praca w tle
 
-Spring Modulith utrwala publikacje zdarzeń w `event_publication`. Komunikacja może dokończyć lub ponowić obsługę niezakończonego zdarzenia. To mechanizm niezawodności wewnątrz aplikacji, nie osobny broker Kafka/RabbitMQ.
+Spring Modulith utrwala publikacje do listenerów transakcyjnych w `event_publication`, umożliwiając ponowienie nieukończonej obsługi. Zdarzenia działają wewnątrz aplikacji, bez osobnego brokera. Listenery synchroniczne wykonują wymagane skutki w transakcji wydawcy; asynchroniczne listenery powiadomień działają po jej zatwierdzeniu. Zaproszenia e-mail korzystają z odrębnej synchronicznej ścieżki, której błąd wycofuje zapis zaproszenia.
 
-Job uruchamiany przez Cloud Scheduler obejmuje także automatyczne odwołanie zajęć i zapisy członków stałych grup, a następnie przypomnienia i ponowienia. Odmienny jest lokalny scheduler wygaszania ofert kolejki. Różnice i wpływ skalowania Cloud Run do zera opisują [Operations](Operations) i [Notifications](Notifications).
+Cloud Scheduler wywołuje chroniony endpoint zadań okresowych: automatyczne odwołania zajęć, zapisy członków stałych grup, przypomnienia i ponowienia. Wygaszanie ofert kolejki ma osobny scheduler działający w procesie backendu. Jego wykonanie zależy od dostępności instancji i czasu CPU, co ma znaczenie przy skalowaniu Cloud Run do zera. Konfigurację i obsługę opisują [Operacje](Operations) i [Powiadomienia](Notifications).
 
-## Granice gwarancji architektonicznych
+## Dostęp do danych i granice modułów
 
-Założeniem projektu jest współpraca przez publiczne kontrakty i pozostawianie utrwalania danych wewnątrz właściciela. **Obecny kod nie realizuje pełnej izolacji SQL**: istnieją zapytania sięgające tabel innego obszaru. [Backend-modules](Backend-modules) nazywa te odstępstwa i odróżnia odpowiedzialność implementacyjną od historycznych komentarzy w V2.
+Publiczne kontrakty i pakiety wewnętrzne wyznaczają odpowiedzialność modułów. **Wspólny schemat i użytkownik PostgreSQL nie izolują dostępu do tabel.** Część zapytań odczytuje dane kilku obszarów, wiążąc kod ze strukturą cudzych tabel. Konkretne zależności i ich właścicieli opisują [Moduły backendu](Backend-modules).
 
-`ModuleArchitectureTest` sprawdza odkryte moduły, dostępność typów i cykle zależności Javy. Nie jest skanerem zapytań SQL ani dowodem, że każdy odczyt tabeli jest zgodny z mapą własności. Oddzielna baza danych per moduł również nie jest zastosowana.
+`ModuleArchitectureTest` kontroluje wykrywanie modułów, granice typów i cykle zależności Javy. Zapytania SQL i odpowiedzialność za tabele pozostają poza zakresem tej kontroli. Zmiany persystencji wymagają osobnego przeglądu kontraktów i testów procesów.
 
-Przy rozwoju należy zachować jawne kontrakty i analizować wpływ operacji na rezerwacje, karnety i zdarzenia. Wyodrębnienie mikroserwisów, wielostudyjność czy osobny broker to możliwe kierunki, nie opis istniejącej instalacji.
+Rozwój granic modułów musi zachować spójność rezerwacji, karnetów, grafiku i zdarzeń oraz kolejność blokad. System obsługuje jedno studio w jednym wdrażanym backendzie. Dalsze rozszerzenia architektury są opisane w [Ograniczeniach i kierunkach rozwoju](Limitations-and-roadmap).
 
 ## Źródła
 

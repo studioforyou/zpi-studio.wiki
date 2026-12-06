@@ -1,25 +1,23 @@
-# Uruchomienie projektu od zera
+# Uruchomienie projektu
 
-> Stan: `main`, [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026. Komendy uruchamia się z katalogu wskazanego w danym kroku. Wartości `YOUR_…` trzeba zastąpić własnymi.
+Backend i PostgreSQL można uruchomić przez Docker Compose. Panel administratora działa w Vite, a aplikacja mobilna na emulatorze lub telefonie. Logowanie korzysta z Firebase Authentication projektu dev.
 
-Ta instrukcja prowadzi od pobrania kodu do działającego backendu, panelu administratora i aplikacji mobilnej. Dane biznesowe można utrzymywać w lokalnym PostgreSQL z lokalnym backendem. Logowanie nadal wymaga połączenia z Firebase Authentication projektu dev; dostęp administracyjny do infrastruktury GCP jest potrzebny przy jej konfiguracji i utrzymaniu lub pracy ze stage.
+## Wymagane narzędzia
 
-## 1. Narzędzia
+| Narzędzie | Wersja i zastosowanie |
+|---|---|
+| Git | Pobranie kodu i aktualizacje |
+| Docker z Compose v2 | Kontenery Linux dla bazy i backendu; Testcontainers |
+| Java 21 | Backend w IDE i testy Maven; zbędna na hoście przy samym Compose |
+| Maven Wrapper | `backend/mvnw` lub `mvnw.cmd` pobiera Mavena 3.9.16 |
+| Node.js 24 i npm | Panel webowy; wersję wskazuje `web/.nvmrc` |
+| Flutter 3.47.7 stable / Dart 3.13.5 | Aplikacja mobilna i testy |
+| Android SDK oraz emulator lub telefon | Uruchomienie Androida |
+| macOS i Xcode | Budowanie i uruchamianie iOS |
 
-| Obszar | Wersja przyjęta w projekcie | Kiedy jest potrzebny |
-|---|---|---|
-| Git | narzędzie dostępne w terminalu | Pobranie repozytorium i aktualizacje |
-| Docker z Compose v2 | działający silnik Docker; tryb kontenerów Linux na Windows | Baza i backend w kontenerach, testy Testcontainers |
-| Java | 21 | Backend uruchamiany bezpośrednio i testy Maven; zbędna na hoście przy samym Compose |
-| Maven | wrapper w `backend/` pobiera 3.9.16 | Nie trzeba instalować własnego Mavena |
-| Node.js | 24, według `web/.nvmrc` | Panel; deklarowany zakres pakietu to `^20.19.0 || >=22.12.0` |
-| Flutter / Dart | 3.47.7 stable / 3.13.5, jak w Mobile CI | Aplikacja mobilna i testy |
-| Android SDK i emulator lub telefon | instalacja obsługiwana przez użyty Flutter i Android Studio | Android |
-| macOS, Xcode i środowisko iOS | wymagane do lokalnego buildu iOS | iPhone / symulator; Windows nie zbuduje iOS |
+Dla Androida sprawdź instalację przez `flutter doctor` i `flutter devices`. Pierwszy build pobiera zależności Gradle i SDK. Docker, emulator i kompilacja potrzebują jednocześnie wolnej pamięci RAM oraz miejsca na dysku.
 
-Dla Androida sprawdź środowisko poleceniami `flutter doctor` i `flutter devices`. Pierwsze budowanie pobiera zależności Gradle, SDK i narzędzia natywne. Potrzebne są wolne miejsce na dysku i pamięć dla Dockera, emulatora oraz kompilacji.
-
-## 2. Repozytorium i konfiguracja lokalna
+## 1. Pobranie kodu
 
 ```sh
 git clone https://github.com/studioforyou/zpi-studio.git
@@ -28,9 +26,16 @@ git switch main
 git pull --ff-only origin main
 ```
 
-Skopiuj `.env.example` do `.env`. Na PowerShell służy do tego `Copy-Item .env.example .env`, na macOS/Linux `cp .env.example .env`. Ustaw własne `LOCAL_DB_USER` i `LOCAL_DB_PASSWORD`. Nie zmieniaj nazw zmiennych.
+Dalsze komendy wykonuj z katalogu wskazanego w danym kroku. Wartości `YOUR_…` zastąp własnymi.
 
-Na początek użyj:
+## 2. Konfiguracja backendu
+
+Skopiuj `.env.example` do `.env`:
+
+- PowerShell: `Copy-Item .env.example .env`;
+- macOS/Linux: `cp .env.example .env`.
+
+Ustaw `LOCAL_DB_USER` i `LOCAL_DB_PASSWORD`. Do podstawowego uruchomienia użyj:
 
 ```dotenv
 FIREBASE_PROJECT_ID=studioforyou-dev
@@ -39,13 +44,13 @@ PUSH_PROVIDER=LOG
 INVITATION_LINK_BASE_URL=http://10.0.2.2:5173/invite
 ```
 
-Ważna różnica: dostarczony `.env.example` ustawia `PUSH_PROVIDER=FCM`. Powyższe `LOG` jest świadomym wyborem do lokalnego uruchomienia bez wysyłania pushy. Logowanie użytkownika nadal odbywa się w prawdziwym Firebase Authentication projektu dev; nie jest to lokalny emulator Firebase ani wyłączenie uwierzytelniania.
+Dostarczony szablon ma `PUSH_PROVIDER=FCM`. Zmień tę wartość na `LOG`, jeśli chcesz sprawdzać powiadomienia bez wysyłania ich na telefon. Oba tryby korzystają z tej samej skrzynki powiadomień i ustawień studia.
 
-Utwórz katalog `secrets/`, jeżeli jeszcze go nie ma. Do przyjmowania zaproszeń i wysyłki rzeczywistych pushy potrzebny jest klucz właściwego konta serwisowego pod `secrets/firebase-admin.json`. Compose montuje ten katalog tylko do odczytu. Backend inicjalizuje Admin SDK przy użyciu danej funkcji, więc podstawowy start i weryfikacja tokenów użytkownika nie wymagają tego pliku. Zwykła walidacja JWT korzysta z publicznych kluczy Google; operacje administracyjne na użytkownikach i wysyłanie FCM wymagają osobnych uprawnień.
+Utwórz katalog `secrets/`. Przyjmowanie zaproszeń i rzeczywista wysyłka push wymagają klucza odpowiedniego konta serwisowego w `secrets/firebase-admin.json`. Compose montuje go tylko do odczytu. Weryfikacja tokenów użytkowników korzysta z publicznych kluczy Google i działa bez tego pliku.
 
-Pliki `.env` i `secrets/` są ignorowane przez Git. Konfiguracje aplikacji Firebase zapisane w repozytorium są publiczną konfiguracją klienta, a nie zamiennikiem klucza Admin SDK.
+`.env` i `secrets/` są ignorowane przez Git. Konfiguracje klienckie Firebase zapisane w repozytorium wskazują właściwy projekt; klucz Admin SDK zapewnia backendowi osobne uprawnienia administracyjne.
 
-## 3. PostgreSQL i backend
+## 3. Uruchomienie PostgreSQL i API
 
 Z katalogu głównego:
 
@@ -55,26 +60,24 @@ docker compose ps
 docker compose logs --tail=100 backend
 ```
 
-Compose czeka na poprawny healthcheck PostgreSQL. Przy starcie backendu Flyway tworzy/aktualizuje schemat, a profil `dev` włącza również testowy seed.
+Backend startuje po healthchecku PostgreSQL. Flyway aktualizuje schemat, a profil `dev` ładuje dane testowe.
 
-| Dostęp z komputera | Adres / ustawienie |
+| Element | Adres |
 |---|---|
 | API | `http://localhost:8080` |
-| Sprawdzenie HTTP | `http://localhost:8080/api/ping` |
-| Healthcheck Spring | `http://localhost:8080/actuator/health` |
+| Ping | `http://localhost:8080/api/ping` |
+| Healthcheck | `http://localhost:8080/actuator/health` |
 | Swagger UI | `http://localhost:8080/swagger-ui/index.html` |
-| Specyfikacja OpenAPI | `http://localhost:8080/v3/api-docs` |
+| OpenAPI | `http://localhost:8080/v3/api-docs` |
 | PostgreSQL | `localhost:5432`, baza `zpi_studio`, dane z `.env` |
 
-Dokumentacja opisuje port `5432` z aktualnego Compose. Prywatne lokalne konfiguracje używające np. `5433` nie są ustawieniem repozytorium. Zajęty port trzeba zwolnić albo świadomie zmienić jego mapowanie.
+W sieci Compose backend łączy się z `postgres:5432`. Z komputera używaj `localhost:5432`. Nazwa `localhost` wewnątrz kontenera odnosi się do tego kontenera.
 
-Wewnątrz sieci Compose backend łączy się z `postgres:5432`. Nazwa `localhost` wewnątrz kontenera oznacza ten kontener, nie komputer ani bazę. PostgreSQL korzysta z wolumenu `postgres_data` montowanego w `/var/lib/postgresql`, zgodnie z układem obrazu PostgreSQL 18. Załączniki mają osobny wolumen `backend_files`.
+Dane PostgreSQL są w wolumenie `postgres_data`, a załączniki w `backend_files`. `docker compose stop` zatrzymuje usługi; `docker compose down` usuwa kontenery i sieć, zachowując nazwane wolumeny. Usunięcie wolumenu usuwa zapisane w nim dane. Osobną bazę do demonstracji opisuje [instrukcja bazy](Database-instructions).
 
-`docker compose stop` zatrzymuje usługi; `docker compose down` usuwa kontenery i sieć, zachowując nazwane wolumeny. Usunięcie wolumenów oznacza usunięcie danych - nie jest zwykłym sposobem na odświeżenie testowych terminów. [Instrukcja bazy](Database-instructions) wyjaśnia bezpieczne warianty pracy z osobną bazą.
+### Uruchomienie backendu w IDE
 
-### Backend w IDE zamiast w kontenerze
-
-Uruchom sam PostgreSQL: `docker compose up -d postgres`. W środowisku procesu Java ustaw:
+Uruchom samą bazę: `docker compose up -d postgres`. W środowisku procesu Java ustaw:
 
 ```dotenv
 SPRING_PROFILES_ACTIVE=dev
@@ -87,35 +90,37 @@ PUSH_PROVIDER=LOG
 JOBS_LOCAL_SCHEDULER_ENABLED=true
 ```
 
-Z `backend/` uruchom `./mvnw spring-boot:run`, na Windows `.\mvnw.cmd spring-boot:run`. Maven/Spring nie wczytują automatycznie głównego pliku Compose `.env`; zmienne trzeba przekazać przez terminal lub konfigurację IDE. Nie uruchamiaj dwóch backendów na tym samym porcie.
+Z `backend/` uruchom `./mvnw spring-boot:run`, na Windows `.\mvnw.cmd spring-boot:run`. Zmienne z głównego `.env` trzeba przekazać do procesu Java przez terminal lub konfigurację IDE. Zatrzymaj wcześniej backend Compose, jeżeli oba używają portu 8080.
 
-## 4. Logowanie i konta do testów
+## 4. Konta do pracy
 
-Firebase potwierdza tożsamość. Backend wiąże jego UID z `identity_link` i na podstawie własnej bazy ustala status konta, role, uprawnienia i profile. Token z dev nie będzie działał z backendem stage.
+Użytkownik musi istnieć w Firebase Authentication i mieć powiązane konto aplikacyjne w PostgreSQL. Powiązanie wykorzystuje UID zapisany w `identity_link`. Projekt Firebase klienta i wartość `FIREBASE_PROJECT_ID` backendu muszą się zgadzać.
 
-Seed PostgreSQL nie tworzy użytkowników ani haseł w Firebase. Konto z tabel SQL może być gotowe, a logowanie do niego nadal niemożliwe, jeżeli brak odpowiadającego użytkownika Firebase w wybranym projekcie.
+Seed tworzy rekordy aplikacji w PostgreSQL. Konta Firebase i hasła przygotowuje się osobno.
 
-Przydatne scenariusze:
-
-| Konto testowe | Zastosowanie |
+| Konto testowe | Scenariusz |
 |---|---|
-| `beata.lis@seed.studioforyou.pl` | Administrator w panelu webowym |
-| `marek.nowak@seed.studioforyou.pl` | Trener i treningi personalne |
-| `monika.dabrowska@seed.studioforyou.pl` | Klient będący rodzicem, własny profil i dziecko |
-| `karolina.szymanska@seed.studioforyou.pl` | Trener i klient na jednym koncie |
+| `beata.lis@seed.studioforyou.pl` | Administrator w panelu |
+| `marek.nowak@seed.studioforyou.pl` | Grafik trenera i treningi personalne |
+| `monika.dabrowska@seed.studioforyou.pl` | Własny profil i profil dziecka |
+| `karolina.szymanska@seed.studioforyou.pl` | Rola klienta i trenera na jednym koncie |
 | `tomasz.lewandowski@seed.studioforyou.pl` | Pakiet personalny, niezgodności i dokumenty |
 | `katarzyna.zielinska@seed.studioforyou.pl` | Karnety, rezerwacje i odróbki |
 
-Aktualne warunki przykładów opisuje [katalog seeda](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/seed/README.md). Haseł nie przechowujemy w dokumentacji.
+Szczegóły danych zawiera [katalog seeda](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/seed/README.md).
 
-Własne konto deweloperskie: utwórz użytkownika w Firebase Authentication projektu dev, pobierz jego UID, a następnie użyj [`scripts/db/create_dev_account.sql`](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/scripts/db/create_dev_account.sql). Przykład działa w różnych powłokach, bez różnic w przekierowywaniu wejścia:
+Aby utworzyć własne konto deweloperskie:
+
+1. Utwórz użytkownika w Firebase Authentication projektu dev i odczytaj jego UID.
+2. Skopiuj skrypt do kontenera.
+3. Uruchom go z danymi użytkownika i wybraną rolą:
 
 ```sh
 docker compose cp scripts/db/create_dev_account.sql postgres:/tmp/create_dev_account.sql
 docker compose exec postgres psql -U YOUR_LOCAL_DB_USER -d zpi_studio -v email=developer@example.com -v firebase_uid=YOUR_FIREBASE_UID -v first_name=Dev -v last_name=User -v roles=ADMIN -f /tmp/create_dev_account.sql
 ```
 
-To narzędzie do bazy deweloperskiej, nie publiczna ścieżka rejestracji. `CLIENT` tworzy profil uczestnika, `TRAINER` lub `ADMIN` profil pracownika. Zmiany uprawnień w działającym studiu wykonuje administrator.
+`CLIENT` tworzy profil uczestnika, a `TRAINER` lub `ADMIN` profil pracownika. Skrypt jest narzędziem deweloperskim; administracyjną obsługę kont opisuje [panel administratora](Admin-application).
 
 ## 5. Panel administratora
 
@@ -125,17 +130,17 @@ Z `web/`:
 npm ci
 ```
 
-Skopiuj `.env.example.dev` do `.env.dev.local` oraz `.env.example.staging` do `.env.staging.local`. Dla lokalnego backendu `API_PROXY_TARGET=http://localhost:8080`. Dla stage wstaw rzeczywisty adres z konfiguracji środowiska; `staging.example.com` jest wyłącznie przykładem.
+Skopiuj `.env.example.dev` do `.env.dev.local` i `.env.example.staging` do `.env.staging.local`. Dla lokalnego API ustaw `API_PROXY_TARGET=http://localhost:8080`, dla stage rzeczywisty adres backendu.
 
 ```sh
 npm run dev
 ```
 
-Otwórz `http://localhost:5173` i zaloguj aktywne konto `ADMIN`. Vite korzysta z `127.0.0.1:5173` i `strictPort: true`: zajęty port kończy start błędem, zamiast automatycznie zmieniać adres. Przeglądarka wysyła żądania `/api` i `/actuator` do Vite, które przekazuje je do `API_PROXY_TARGET`.
+Otwórz `http://localhost:5173` i zaloguj aktywne konto `ADMIN`. Vite wymaga wolnego portu 5173. Przekazuje ścieżki `/api` i `/actuator` do `API_PROXY_TARGET`.
 
-`npm run dev:staging` wybiera konfigurację Firebase stage i proxy stage. `npm run build` tworzy bundle w trybie staging, ale go nie publikuje. W zbudowanym panelu `API_PROXY_TARGET` już nie działa: hosting musi kierować `/api` do backendu pod tym samym origin.
+`npm run dev:staging` wybiera Firebase i proxy stage. `npm run build` tworzy bundle staging w `web/dist/`. Hosting tego bundla musi kierować `/api` do backendu pod tym samym origin.
 
-Po pobraniu zmian zależności ponów `npm ci` i zrestartuj Vite. Dotyczy to m.in. `pdfmake`, używanego do eksportów rozliczeń i godzin. Błąd `Failed to resolve import "pdfmake/build/pdfmake.js"` zwykle oznacza nieuzupełnione zależności. Nie wymaga instalacji systemowego programu do PDF ani ręcznego pobierania czcionek. W razie starego cache uruchom `npm run dev -- --force`.
+Po zmianie zależności wykonaj `npm ci` i zrestartuj Vite. Gdy eksport PDF zgłasza brak importu `pdfmake/build/pdfmake.js`, sprawdź `npm ls pdfmake`. Pakiet zawiera potrzebne fonty. Cache Vite można odświeżyć przez `npm run dev -- --force`.
 
 ## 6. Aplikacja mobilna
 
@@ -145,7 +150,7 @@ Z `mobile/`:
 flutter pub get
 ```
 
-Skopiuj `env/example.dev.json` do `env/dev.json` i `env/example.staging.json` do `env/staging.json`. Dla emulatora Androida ustaw:
+Skopiuj `env/example.dev.json` do `env/dev.json` i `env/example.staging.json` do `env/staging.json`. Konfiguracja emulatora Androida:
 
 ```json
 {
@@ -159,28 +164,27 @@ flutter devices
 flutter run --dart-define-from-file=env/dev.json
 ```
 
-Dla stage: `flutter run --dart-define-from-file=env/staging.json` z `APP_FLAVOR=staging` i rzeczywistym, wymaganym `API_BASE_URL`.
+Dla stage użyj `flutter run --dart-define-from-file=env/staging.json` z `APP_FLAVOR=staging` i rzeczywistym adresem HTTPS.
 
 | Urządzenie | Lokalny adres API |
 |---|---|
 | Emulator Androida | `http://10.0.2.2:8080` |
 | Symulator iOS na komputerze z backendem | `http://localhost:8080` |
-| Fizyczny telefon | adres komputera osiągalny z telefonu; właściwa sieć i reguły dostępu |
-| Backend stage | publiczny URL HTTPS środowiska |
+| Telefon | Osiągalny z telefonu adres komputera i port 8080 |
 
-`flutter pub get` generuje również polskie lokalizacje; pliki `lib/l10n/generated/` nie są wersjonowane. Po dodaniu pluginów natywnych trzeba przebudować aplikację, sam hot reload nie zarejestruje nowego pluginu. Ping na ekranie logowania pomaga rozdzielić problem sieci od problemu logowania.
+`flutter pub get` generuje lokalizacje w `lib/l10n/generated/`. Po zmianie pluginu natywnego przebuduj aplikację. Ping na ekranie logowania sprawdza połączenie z API.
 
-iOS wymaga osobnego sprawdzenia podpisywania w Xcode. Dostarczony Android release używa obecnie klucza debug - nie jest gotowym podpisaniem wydania sklepowego. Dla FCM na iOS pozostaje otwarte [#238](https://github.com/studioforyou/zpi-studio/issues/238): konfiguracja Apple Developer/APNs i potwierdzenie dostarczania pushy.
+Budowanie iOS wymaga konfiguracji podpisywania w Xcode. Push na iOS wymaga konta Apple Developer, APNs oraz konfiguracji Firebase. Androidowy wariant release korzysta obecnie z klucza debug; wydanie sklepowe wymaga osobnego podpisania.
 
-## 7. Minimalna kontrola po uruchomieniu
+## Sprawdzenie uruchomienia
 
-1. `/api/ping` odpowiada, a `/actuator/health` pokazuje `UP`.
-2. Panel dopuszcza konto administratora i ładuje grafik.
-3. Aplikacja mobilna pobiera role oraz właściwy profil; rodzic może przejść na dziecko.
-4. Testowa rezerwacja odświeża dostępne miejsca i saldo właściwego karnetu.
-5. Przy `PUSH_PROVIDER=LOG` sprawdzasz skrzynkę w aplikacji i log backendu; nie oczekujesz powiadomienia systemowego telefonu.
+1. Ping odpowiada, a healthcheck zwraca `UP`.
+2. Administrator otwiera grafik w panelu.
+3. Klient i trener otrzymują właściwy kontekst konta.
+4. Rodzic przełącza profil na dziecko.
+5. Testowa rezerwacja aktualizuje miejsca i saldo właściwego karnetu.
 
-Pełne scenariusze i bramki jakości: [Testy](Testing-and-quality). Problemy z uruchomieniem: [Utrzymanie i diagnostyka](Operations).
+Dalsze scenariusze: [Testy](Testing-and-quality). Diagnostyka: [Utrzymanie](Operations).
 
 ## Źródła
 

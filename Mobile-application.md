@@ -1,97 +1,94 @@
 # Aplikacja mobilna
 
-Aplikacja Flutter jest klientem wspólnego API dla uczestników i trenerów. Administrator pracuje w [panelu webowym](Admin-application). Rodzic nie jest osobną rolą systemową: korzysta z roli `CLIENT`, a backend pozwala mu działać w imieniu wskazanych profili dzieci.
+Aplikacja Flutter obsługuje klientów i trenerów. Klient kupuje karnety, zapisuje siebie lub dziecko na zajęcia i kontaktuje się z trenerem. Trener prowadzi grafik, obsługuje podopiecznych, obecności i zastępstwa. Obie role korzystają ze wspólnego API; administrator pracuje w [panelu webowym](Admin-application).
 
-Opis dotyczy `main` z 6 grudnia 2026 r., commit [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf). W szczególności uwzględnia scaloną przebudowę aplikacji klienta (#281 / PR #311). Synchronizacja z zewnętrznym kalendarzem z otwartego PR #303 nie należy do tej wersji.
+## Nawigacja klienta
 
-## Nawigacja i odpowiedzialność ekranów
+Dolny pasek zawiera cztery zakładki: **Karnety, Zajęcia, Wiadomości, Profil**. Po wejściu otwierają się Zajęcia. Wybranie zakładki prowadzi do jej ekranu początkowego.
 
-### Klient
-
-| Miejsce | Adres wewnętrzny | Co użytkownik robi |
+| Ekran | Adres wewnętrzny | Zastosowanie |
 | --- | --- | --- |
-| Karnety | `/client/passes` | Przegląda własne karnety, wybiera osobę z rodziny, sprawdza wejścia i odróbki, przechodzi do zakupu lub przedłużenia. Widok rozdziela „Moje karnety” i „Kup karnet”. |
-| Zajęcia | `/client/schedule` | W jednym kalendarzu przełącza „Moje” i „Wszystkie”. „Moje” obejmuje rezerwacje i treningi personalne; „Wszystkie” ofertę zajęć grupowych. |
-| Historia treningów | `/client/schedule/history` | Przegląda miesiącami frekwencję i rozliczone wejścia; wybiera osobę albo całą rodzinę. |
-| Szczegóły zajęć | `/client/schedule/classes/:eventId` | Otwiera arkusz nad kalendarzem, sprawdza zapis, dostępne karnety, kolejkę i możliwość odwołania. |
-| Wiadomości | `/client/messages` | Prowadzi dostępne rozmowy, otwiera konwersacje i ich załączniki. |
-| Profil | `/client/profile` | Edytuje dane uczestnika, przełącza rolę/profil, otwiera dokumenty oraz preferencje powiadomień. |
-| Dokumenty i zgody | `/client/profile/documents` | Czyta wersje dokumentów i akceptuje wymagane dokumenty dla wybranego uczestnika. |
-| Powiadomienia | `/client/notifications` | Otwiera skrzynkę z dzwonka dostępnego w nagłówkach zakładek. |
-| Preferencje powiadomień | `/client/profile/notifications` | Wybiera kanały powiadomień w roli klienta. |
+| Karnety | `/client/passes` | „Moje karnety” i „Kup karnet”, wybór osoby z rodziny, ważność, wejścia, odróbki i zakup. |
+| Zajęcia | `/client/schedule` | Wspólny kalendarz: „Moje” obejmuje własne zapisy i personalne, a „Wszystkie” ofertę zajęć grupowych. |
+| Historia treningów | `/client/schedule/history` | Miesięczna historia zajęć i wejść, dla jednej osoby lub rodziny. |
+| Szczegóły zajęć | `/client/schedule/classes/:eventId` | Arkusz z warunkami zapisu, finansowaniem, listą rezerwową i odwołaniem. |
+| Wiadomości | `/client/messages` | Rozmowy i załączniki. |
+| Profil | `/client/profile` | Dane osoby, wybór roli/profilu, dokumenty i ustawienia. |
+| Dokumenty i zgody | `/client/profile/documents` | Treść dokumentów oraz akceptacje dla siebie lub dziecka. |
+| Powiadomienia | `/client/notifications` | Skrzynka otwierana dzwonkiem w nagłówkach zakładek. |
+| Preferencje powiadomień | `/client/profile/notifications` | Osobne ustawienia kanałów push i skrzynki dla roli klienta. |
 
-Dolna nawigacja ma cztery zakładki: **Karnety, Zajęcia, Wiadomości, Profil**. Zajęcia są domyślnym miejscem wejścia. Powrót do zakładki klienta otwiera jej początek; `ClientShell` nie zachowuje dowolnego, wcześniej otwartego podwidoku jako punktu wejścia.
+Kalendarz ma pasek tygodnia, rozwijany miesiąc, listę dni i filtry. Początkowa lista obejmuje dwa tygodnie; można ją rozszerzać. Szczegóły wydarzenia oraz wybór uczestnika otwierają się nad kalendarzem.
 
-Miesięczna historia wejść nie ma przełącznika przyszłych rezerwacji: wysyła `includeUpcoming=false`. Arkusz wejść konkretnego karnetu wysyła `includeUpcoming=true` i pokazuje także zaplanowane wykorzystanie tego karnetu. Wybór osoby i miesiąca w historii nie jest ogólną wyszukiwarką z filtrem produktu.
+Historia treningów rozdziela zajęcia od operacji na wejściach. Miesięczna historia wejść pobiera `includeUpcoming=false` i pozwala wybrać miesiąc oraz osobę. Arkusz wejść konkretnego karnetu używa `includeUpcoming=true`, dzięki czemu pokazuje również przyszłe wykorzystanie tego karnetu.
 
-Kalendarz klienta nie jest już dawną parą osobnych zakładek „Oferta” i „Mój grafik”. Ma listę dni, pasek tygodnia, rozwijany miesiąc, filtry oraz przełącznik własnych zapisów i oferty. Lista początkowo obejmuje dwa tygodnie i może zostać rozszerzona. Szczegóły zajęć, wybór osoby i potwierdzenia korzystają ze wspólnych arkuszy klienta.
+## Nawigacja trenera
 
-### Trener
-
-| Miejsce | Adres wewnętrzny | Zakres |
+| Ekran | Adres wewnętrzny | Zastosowanie |
 | --- | --- | --- |
-| Grafik | `/trainer/schedule` | Jeden kalendarz dni/tygodni/miesięcy z zajęciami grupowymi, personalnymi i konsultacjami przypisanymi trenerowi. |
-| Dodawanie terminów | `/trainer/schedule/new-class`, `/trainer/schedule/new-personal-training`, `/trainer/schedule/new-consultation` | Formularze planowania właściwego rodzaju wydarzenia. Dostępność i konflikty rozstrzyga serwer. |
-| Treningi | `/trainer/trainings` | Zakładki Podopieczni, Grupy i Zastępstwa. **Grupy w aplikacji trenera są nadal widokiem „wkrótce”**, mimo działających grup stałych w panelu administratora. |
-| Karta podopiecznego | `/trainer/trainings/trainees/:customerId` | Pakiet, historia spotkań, wspólna karta treningowa i profil uczestnika. |
-| Oferty zastępstw | `/trainer/trainings/substitutions` | Dostępne oferty i własne zgłoszenia; można zgłosić gotowość przejęcia zajęć lub wycofać zgłoszenie. |
-| Wiadomości | `/trainer/messages` | Rozmowy z uprawnionymi podopiecznymi i rozmowy grupowe. Dzwonek otwiera `/trainer/messages/notifications`. |
-| Profil i dostępność | `/trainer/profile`, `/trainer/profile/availability` | Dane trenera, dostępność, zgłaszanie nieobecności i ich stan. Lista nieobecności ma adres `/trainer/profile/availability/time-off`. |
+| Grafik | `/trainer/schedule` | Dzienny, tygodniowy i miesięczny widok przypisanych zajęć grupowych, personalnych i konsultacji. |
+| Nowy termin | `/trainer/schedule/new-class`, `/trainer/schedule/new-personal-training`, `/trainer/schedule/new-consultation` | Planowanie zajęć z kontrolą dostępności i konfliktów. |
+| Treningi | `/trainer/trainings` | Podopieczni i Zastępstwa. Zakładka Grupy jest oznaczona „wkrótce”; stałymi grupami zarządza administrator. |
+| Karta podopiecznego | `/trainer/trainings/trainees/:customerId` | Pakiet, historia spotkań, karta treningowa i profil uczestnika. |
+| Zastępstwa | `/trainer/trainings/substitutions` | Dostępne oferty, zgłoszenie gotowości i własne kandydatury. |
+| Wiadomości | `/trainer/messages` | Rozmowy z podopiecznymi i grupami. Dzwonek prowadzi do `/trainer/messages/notifications`. |
+| Profil i dostępność | `/trainer/profile`, `/trainer/profile/availability` | Dane trenera, dostępność i nieobecności. Lista nieobecności: `/trainer/profile/availability/time-off`. |
 | Preferencje powiadomień | `/trainer/profile/notifications` | Ustawienia kanałów dla roli trenera. |
 
-Podsumowanie podopiecznego pokazuje stan pakietu i najbliższy termin. Szczegóły są podzielone na **Pakiet, Historia, Karta, Profil**. Historia jednej osoby nie zastępuje głównego grafiku obejmującego wszystkich podopiecznych.
+Lista podopiecznych pokazuje skrót pakietu i najbliższego terminu. Karta osoby ma zakładki **Pakiet, Historia, Karta, Profil**. Plan całego tygodnia dla wszystkich podopiecznych jest dostępny w głównym Grafiku.
 
-## Sesja, role i profile rodzinne
+## Logowanie i wybór osoby
 
-1. Firebase Authentication potwierdza e-mail i hasło.
-2. Aplikacja pobiera `GET /api/v1/me`; role, status konta, uprawnienia i dostępne profile pochodzą z backendu.
-3. Dostęp do aplikacji otrzymuje aktywne konto mające co najmniej jedną obsługiwaną rolę (`CLIENT`, `TRAINER`). Sam poprawny login Firebase nie wystarcza.
-4. Konto z kilkoma rolami/profilami wybiera kontekst pracy. Wybór jest zapamiętywany na urządzeniu osobno dla konta i ponownie sprawdzany podczas odtwarzania sesji.
-5. Router przekierowuje niezalogowane osoby na logowanie, a zalogowane na przestrzeń bieżącej roli. Link zaproszenia może zostać zachowany podczas odtwarzania sesji.
+1. Firebase Authentication sprawdza e-mail i hasło.
+2. Aplikacja pobiera `GET /api/v1/me` z kontekstem konta, ról, uprawnień i profili.
+3. Aktywne konto z rolą `CLIENT` lub `TRAINER` uzyskuje dostęp do odpowiedniej części aplikacji.
+4. Przy kilku dostępnych rolach lub profilach użytkownik wybiera kontekst pracy. Wybór jest zapamiętywany na urządzeniu osobno dla konta i sprawdzany podczas odtwarzania sesji.
 
-Operacja dotycząca dziecka nadal jest wykonywana przez konto rodzica. Identyfikator profilu w adresie nie jest uprawnieniem: backend sprawdza relację opiekuna przy każdej operacji. Po zmianie konta lub profilu klient nie powinien używać danych ani formularza poprzedniego kontekstu.
+Rodzic korzysta z roli `CLIENT`. Działa własnym kontem w imieniu dziecka, a backend przy każdej operacji sprawdza opiekę nad wybranym profilem. Rezerwacja, karnet i zgoda należą do uczestnika; konto rodzica pozostaje wykonawcą operacji.
 
-W nowym kalendarzu rodzinny filtr osób **nie zmienia aktywnego profilu sesji**. Arkusz konkretnego wydarzenia otrzymuje własny zakres uczestnika. Również wybór osoby w Karnetach dotyczy tego widoku i zakupu dla tej osoby. Lokalna preferencja pokazywania powiązanych profili wpływa m.in. na rodzinny grafik; nie modyfikuje opieki, ról ani uprawnień na serwerze.
+Filtr rodziny w kalendarzu wybiera osoby widoczne na ekranie. Aktywny profil sesji pozostaje bez zmian, a szczegóły konkretnego wydarzenia otrzymują własny zakres uczestnika. Wybór osoby w Karnetach określa właściciela przeglądanego lub kupowanego karnetu. Lokalna preferencja pokazywania powiązanych profili steruje widokiem rodzinnym; relacje opieki i uprawnienia przechowuje serwer.
 
 ## Organizacja kodu
 
 | Katalog | Odpowiedzialność |
 | --- | --- |
-| `lib/app` | Bootstrap Firebase, konfiguracja środowiska, router, powłoki ról, motywy i obsługa przejść z push. |
-| `lib/core/auth` | Sesja, odtwarzanie/logowanie/wylogowanie, mapowanie `/me`, zapis wyboru roli/profilu. |
-| `lib/core/network` | Dio, token w nagłówku, wspólne błędy transportu/API. |
-| `lib/core/push` | Dostęp do FCM, zgoda systemowa i rejestracja urządzenia. |
-| `lib/features/<obszar>/data` | Modele odpowiedzi, endpointy, repozytoria i providery danych obszaru. |
-| `lib/features/<obszar>/presentation` | Ekrany, arkusze i elementy UI obszaru. |
-| `lib/shared/widgets/client`, `lib/app/theme/client` | Wspólne komponenty i centralne tokeny przebudowanego interfejsu klienta. |
-| `lib/l10n/app_pl.arb` | Teksty interfejsu; wygenerowany `lib/l10n/generated` nie jest ręcznie edytowany ani wersjonowany. |
+| `lib/app` | Uruchomienie Firebase, konfiguracja, router, powłoki ról, motywy i przejścia z push. |
+| `lib/core/auth` | Logowanie, odtwarzanie i kończenie sesji, mapowanie `/me`, zapis wyboru roli/profilu. |
+| `lib/core/network` | Dio, token autoryzacji i wspólne błędy API. |
+| `lib/core/push` | FCM, zgoda systemowa i rejestracja urządzenia. |
+| `lib/features/<obszar>/data` | Modele, wywołania API, repozytoria i providery obszaru. |
+| `lib/features/<obszar>/presentation` | Ekrany, arkusze i komponenty obszaru. |
+| `lib/shared/widgets/client`, `lib/app/theme/client` | Wspólne komponenty i tokeny wyglądu klienta. |
+| `lib/l10n/app_pl.arb` | Polskie teksty; `lib/l10n/generated` jest generowany podczas budowania. |
 
-Stan i zależności wiąże **Riverpod**; nawigację obsługuje **GoRouter**. `app_router.dart` reaguje na zmiany autoryzacji bez budowania nowego routera. Klient korzysta z własnej powłoki i tokenów wyglądu; trener z osobnej powłoki. Wspólna funkcjonalność danych nie oznacza identycznej kompozycji ekranów obu ról.
+**Riverpod** zarządza zależnościami i stanem, a **GoRouter** nawigacją. `app_router.dart` reaguje na zmiany autoryzacji. Klient i trener mają osobne powłoki interfejsu korzystające ze wspólnych usług danych.
 
-## Dostęp do API, odświeżanie i błędy
+## API, odświeżanie i błędy
 
-Dio używa adresu z `AppConfig`, ma 10-sekundowy limit połączenia i odbioru. Interceptor dołącza aktualny Firebase ID token jako `Authorization: Bearer ...`; odświeżanie tokenu należy do SDK Firebase. Odpowiedź `401` kończy sesję aplikacji. Błędy biznesowe są mapowane na komunikaty danego przepływu; patrz [API i błędy](API-Convention).
+Dio pobiera adres serwera z `AppConfig`. Limit połączenia i odbioru wynosi 10 sekund. Interceptor dołącza Firebase ID token w `Authorization: Bearer ...`; SDK Firebase odpowiada za jego odświeżanie. Odpowiedź `401` kończy sesję aplikacji. Błędy biznesowe są tłumaczone na komunikaty danego przepływu. [Kontrakt API](API-Convention) opisuje format odpowiedzi i kodów błędów.
 
-Providery danych mają zakresy uwzględniające konto, rolę lub uczestnika zależnie od funkcji. Mutacje unieważniają powiązane dane: np. zapis odświeża dostępność miejsca, rezerwacje oraz saldo karnetu. Widoki obsługują stany ładowania, błędu i pustych danych oraz odświeżanie. Powrót aplikacji na pierwszy plan odświeża m.in. kartę podopiecznego i dane wrażliwe na upływ czasu.
+Providery danych uwzględniają konto, rolę lub uczestnika zgodnie z funkcją. Zapis na zajęcia unieważnia m.in. dostępność miejsc, rezerwacje i saldo karnetu. Ekrany obsługują ładowanie, pusty wynik, błąd oraz ręczne odświeżanie. Powrót na pierwszy plan odświeża m.in. kartę podopiecznego i dane zależne od czasu.
 
-Konwersacja odpytywana jest co 5 sekund podczas otwartego widoku, a licznik nieprzeczytanych wiadomości co 30 sekund. Nie jest to komunikacja WebSocket ani gwarancja natychmiastowego dostarczenia. Push może dodatkowo odświeżyć skrzynkę i otworzyć odpowiednie miejsce w aplikacji.
+Otwarta konwersacja jest odpytywana co 5 sekund, a licznik nieprzeczytanych wiadomości co 30 sekund. Push może dodatkowo odświeżyć skrzynkę i otworzyć powiązany ekran. Operacje biznesowe wymagają połączenia z API; aplikacja nie kolejkuje poleceń do późniejszego zapisu offline.
 
-Brak połączenia nie daje możliwości wykonania operacji biznesowej offline. Lokalny cache i zapamiętana sesja nie są kopią całej bazy ani kolejką poleceń, które zostaną automatycznie zapisane później.
+## Reguły interfejsu
 
-## Szczególnie ważne zasady interfejsu
+| Obszar | Zachowanie |
+| --- | --- |
+| Odwołanie | Przed zatwierdzeniem pokazuje skutek zwrócony przez serwer. Zmiana warunków wymaga ponownego potwierdzenia aktualnej konsekwencji. |
+| Karta treningowa | Jest współdzielona przez trenerów uczestnika. Przy konflikcie wersji ekran pokazuje nowsze dane i zachowuje edytowane pola do ponownego zapisu. |
+| Dane zdrowotne | Wymagają uprawnienia trenera oraz zgody zapisanej na jego przypisaniu do podopiecznego. |
+| Załączniki | Mają postęp wysyłania, kontrolę typu i rozmiaru, autoryzowane pobieranie oraz ograniczony cache. |
+| Powiadomienia | Push i skrzynka mają osobne preferencje konta i roli. Rezerwacja działa niezależnie od systemowej zgody na push. |
+| Avatary | Interfejs wykorzystuje m.in. inicjały; przesyłanie zdjęć profilowych pozostaje w zakresie rozwoju. |
 
-- **Odwołanie** pokazuje konsekwencję zwróconą przez serwer. Przy zmianie reguły lub wersji terminu użytkownik musi zobaczyć aktualny wynik i potwierdzić go ponownie.
-- **Karta treningowa** jest wspólna dla trenerów uczestnika. Konflikt wersji wymaga pokazania nowszych danych zamiast cichego nadpisania; zmienione pola użytkownika są zachowywane w edycji.
-- **Zdrowie** jest osobnym zakresem dostępu. Sekcja wymaga właściwego uprawnienia trenera i zgody na jego przypisaniu do podopiecznego.
-- **Załączniki** mają własny postęp wysyłania, ograniczenia typu/rozmiaru, autoryzowane pobieranie i ograniczony cache. Szczegóły: [Powiadomienia i komunikacja](Notifications).
-- **Powiadomienia** mają osobne ustawienia kanału push i skrzynki aplikacji, w zakresie konta i roli. Wyłączenie push albo odmowa zgody systemowej nie jest zmianą reguł rezerwacji.
-- **Avatary i inicjały** w przebudowanym UI nie stanowią dowodu implementacji przesyłania zdjęcia profilowego. Zakres w przygotowaniu opisuje [lista ograniczeń](Limitations-and-roadmap).
+Konfigurację urządzeń i ograniczenia push na iOS opisuje [komunikacja](Notifications).
 
-## Weryfikacja zmian
+## Sprawdzanie aplikacji
 
-Podstawowe komendy i wymagane środowisko: [Uruchomienie lokalne](Local-development). Strategia i zakres testów: [Testy i jakość](Testing-and-quality).
+Podstawowe przypadki obejmują konto jednej osoby, rodzica działającego dla dziecka, konto dwurołowe, zmianę uczestnika z otwartym arkuszem, pusty wynik, odmowę dostępu, błąd sieci i konflikt wersji. Testy widgetów korzystają z podmienionych repozytoriów i providerów; integrację Firebase i uprawnienia systemowe sprawdza się na urządzeniu lub emulatorze.
 
-Przy zmianie klienta sprawdź co najmniej: konto jednej osoby, rodzica działającego dla dziecka, konto klienta i trenera, odmowę operacji przez backend, zmianę profilu z otwartym arkuszem, pusty wynik, błąd sieci oraz konflikt wersji. Testy widgetów bez Firebase wykorzystują podmienione repozytoria/providery; ich powodzenie nie zastępuje testu systemowych uprawnień i integracji na urządzeniu.
+Komendy: [Uruchomienie lokalne](Local-development). Zakres testów: [Testy i jakość](Testing-and-quality).
 
 ## Źródła implementacji
 

@@ -1,8 +1,6 @@
 # Kody błędów API
 
-> Wszystkie **108** wartości rzeczywistego `ErrorCode` z commita [22b98bc](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf). To katalog implementacji, nie lista planowanych nazw.
-
-Backend zwraca Problem Details z `code`. Klient dobiera zachowanie po kodzie, a nie po angielskim `detail`. Znaczenie zależy od wykonywanej operacji; opis w tabeli jest skrótem. Format odpowiedzi i dodatkowe pola: [API-Convention](API-Convention).
+Backend zwraca błędy w formacie Problem Details z polem `code`. Aplikacje dobierają komunikat i dalsze działanie na podstawie tego kodu. Poniższe tabele grupują kody według statusu HTTP. Format odpowiedzi i dodatkowe pola opisują [konwencje API](API-Convention).
 
 Po `401` obecne klienty kończą sesję; Firebase SDK obsługuje jej zwykłe odnawianie. Po konflikcie wersji lub zmienionym podglądzie trzeba odświeżyć dane i ponownie przedstawić decyzję. Odpowiedź 5xx nie zwraca surowego wyjątku.
 
@@ -186,10 +184,6 @@ Po `401` obecne klienty kończą sesję; Firebase SDK obsługuje jej zwykłe odn
 | `TOO_SHORT` | Zbyt krótki tekst lub zbyt mało elementów. |
 | `TOO_LONG` | Zbyt długi tekst lub zbyt wiele elementów. |
 | `OUT_OF_RANGE` | Wartość poza dozwolonym zakresem. |
-
-## Nazwy ze starszych założeń
-
-Nazwy takie jak `INVALID_CREDENTIALS`, `REFRESH_TOKEN_INVALID`, `EVENT_FULL`, `PASS_NO_ENTRIES_LEFT` czy `DOCUMENT_ACCEPTANCE_REQUIRED` ze starej Wiki nie należą do obecnego enumu. Błędy logowania Firebase mają odrębne kody dostawcy. Nie należy dodawać do API obsługi wymyślonej nazwy tylko dlatego, że była w dawnym projekcie.
 
 ## Źródła
 

@@ -1,10 +1,8 @@
 # Model bazy danych
 
-> Schemat z migracji `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Ostatnia migracja: `V32__trainer_settlements.sql`.
+PostgreSQL przechowuje dane jednego studia we wspólnym schemacie wszystkich modułów backendu. Aplikacja działa dla jednej organizacji, bez separacji danych wielu studiów. Treść plików znajduje się lokalnie lub w prywatnym GCS; baza zawiera ich metadane i powiązania.
 
-PostgreSQL przechowuje dane jednego studia. Baza jest wspólna dla wszystkich modułów backendu; nie ma osobnych baz poszczególnych klientów ani mechanizmu wielodostępności wielu studiów. Pliki binarne znajdują się poza PostgreSQL, lokalnie lub w prywatnym GCS; baza zawiera metadane i powiązania.
-
-Migracje aplikacji tworzą **75 tabel**. W tej liczbie jest techniczny rejestr `event_publication`; dodatkowo Flyway utrzymuje swoją `flyway_schema_history`. V2 utworzyła 67 tabel, a kolejne migracje dodały osiem. Aktualnego schematu nie można odtworzyć przez wykonanie samej V2.
+Migracje aplikacji tworzą **75 tabel**, łącznie z technicznym rejestrem `event_publication`. Dodatkowo Flyway utrzymuje `flyway_schema_history`. V2 tworzy 67 tabel, a późniejsze migracje dodają osiem i rozwijają istniejące struktury. Pełny schemat powstaje po wykonaniu całej sekwencji migracji, do `V32__trainer_settlements.sql` włącznie.
 
 Diagramy relacji biznesowych są na stronie [Model domenowy](Domain-model-and-modules). Zasady tworzenia migracji, połączenia i seedowania opisuje [Obsługa bazy](Database-instructions).
 
@@ -12,19 +10,19 @@ Diagramy relacji biznesowych są na stronie [Model domenowy](Domain-model-and-mo
 
 | Obszar | Zasada |
 | --- | --- |
-| Nazwy | `snake_case`, nazwy biznesowe bez prefiksu modułu. Starsze `COMMENT ON TABLE` pomagają znaleźć pierwotny zamiar, lecz trzeba uwzględnić dalsze migracje i aktualny kod. |
+| Nazwy | `snake_case`, nazwy biznesowe bez prefiksu modułu. Komentarze SQL opisują model z chwili utworzenia tabeli; zmiany struktury wynikają z kolejnych migracji. |
 | Identyfikatory | Zwykle UUID. Wyjątki obejmują słowniki ról/uprawnień/typów powiadomień, `audit_log` z identyfikatorem liczbowym i tabele relacji z kluczami złożonymi. |
 | Czas zdarzeń | `TIMESTAMPTZ`; API posługuje się chwilami z offsetem/UTC. Daty ważności karnetów są typu `DATE`. Reguły cykliczne przechowują lokalne godziny i strefę studia. |
 | Pieniądze | `NUMERIC(10,2)` oraz kod waluty `CHAR(3)`; logika Javy używa `BigDecimal`. Kwoty nie są przechowywane jako liczby zmiennoprzecinkowe. |
 | Statusy | Tekstowe wartości `VARCHAR`, mapowane na enumy lub sprawdzane przez logikę. Nie każdy dopuszczalny status jest ograniczony bazowym `CHECK`. |
 | Brak limitu | `customer_pass.entries_remaining = null` oznacza wejścia bez limitu; `0` oznacza brak dostępnych wejść. |
-| Historia | Zwykle statusy, daty końca/archiwizacji i dopisywane dzienniki. Nie jest to bezwzględny zakaz `DELETE`: są też operacje zastępujące relacje, usuwanie plików i czyszczenie rejestrów technicznych. |
-| Wersje | Wybrane zmiany wysyłają `version`/`expectedVersion`, a stare żądanie dostaje konflikt. Nie każda tabela ma taką kolumnę. |
-| Dane zdrowotne | Oddzielne rekordy notatek oraz kontrola uprawnienia i zgody na przypisaniu klient-trener. Sam odczyt danych z bazy nie zastępuje autoryzacji aplikacji. |
+| Historia | Statusy, daty końca/archiwizacji i dopisywane dzienniki zachowują historię biznesową. Usuwanie dotyczy m.in. zastępowanych relacji, plików i rejestrów technicznych. |
+| Wersje | Wybrane obiekty mają `version`/`expectedVersion`; żądanie oparte na nieaktualnej wersji kończy się konfliktem. Wersjonowanie jest stosowane zależnie od procesu. |
+| Dane zdrowotne | Oddzielne rekordy notatek. Warstwa aplikacji sprawdza uprawnienie i zgodę na aktywnym przypisaniu klient-trener. |
 
 ## Pełny katalog tabel
 
-Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właściciel” oznacza obszar odpowiedzialności przyjęty na podstawie bieżącego kodu; wyjątki od izolacji odczytów opisano na stronie [Moduły backendu](Backend-modules#rozdzielenie-odpowiedzialności-a-stan-dostępu-do-danych).
+Tabele są pogrupowane według modułów odpowiedzialnych za ich obsługę. Wspólny schemat pozwala również na bezpośrednie odczyty między obszarami; konkretne zależności opisują [Moduły backendu](Backend-modules#rozdzielenie-odpowiedzialności-a-stan-dostępu-do-danych).
 
 ### Tożsamość - `identity` (10)
 
@@ -32,7 +30,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | --- | --- |
 | `account` | Konto dostępu, e-mail, status, daty aktywacji i utworzenia. Unikalność `lower(email)` ignoruje wielkość liter. |
 | `identity_link` | Mapowanie `provider` + `external_uid` na konto. Firebase UID jest identyfikatorem zewnętrznym, nie UUID konta. |
-| `local_credential` | Pozostałość wariantu własnego logowania; obecne uwierzytelnianie jej nie używa. |
+| `local_credential` | Tabela lokalnych poświadczeń. Logowanie przez Firebase Authentication pozostawia ją nieużywaną. |
 | `account_invitation` | Zaproszenie do konta: hash sekretnego tokena, termin ważności, autor, użycie/unieważnienie. |
 | `role` | Słownik ról biznesowych. |
 | `permission` | Słownik szczegółowych uprawnień. |
@@ -46,7 +44,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
 | `customer_profile` | Profil dorosłego lub dziecka; opcjonalne unikalne `account_id`. Punkt odniesienia rezerwacji i uprawnień. |
-| `guardianship` | Dorosły profil opiekuna i profil dziecka. Nie jest bezpośrednią relacją konto-konto. |
+| `guardianship` | Relacja profilu dorosłego opiekuna z profilem dziecka; obie strony wskazują `customer_profile`. |
 | `staff_assignment` | Bieżące i zakończone współprace uczestnika z pracownikiem, zakres oraz `can_view_health`. |
 | `customer_interest` | Zainteresowania usługami, wykorzystywane m.in. przy informacji o zapisach. |
 | `staff_profile` | Profil kadry powiązany z kontem, dane kontaktowe i status aktywności. |
@@ -80,7 +78,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
-| `resource` | Sale/zasoby. V5 usunęła `capacity_units`; współdzielenie nie opiera się już na liczbie jednostek sali. |
+| `resource` | Sale/zasoby. Współdzielenie zależy od `blocks_whole_room` na przydziale terminu; V5 usunęła model ilościowy `capacity_units`. |
 | `service_type_resource` | Które sale może wykorzystać usługa i która jest domyślna. |
 | `recurrence_series` | Reguła cykliczna, lokalny czas i daty, domyślne przydziały, powiązanie z usługą i ewentualnie grupą. |
 | `schedule_event` | Konkretna instancja: czas, rodzaj, status, widoczność, pojemność uczestników, wyjątek serii, dane odwołania, wersja i `force_run`. |
@@ -137,16 +135,16 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `customer_order` | `payments` | Kupujący, kwota/waluta i status zamówienia. |
 | `order_item` | `payments` | Wariant karnetu, zapisane dane ceny/nazwy, uczestnik korzystający z zakupu. |
 | `payment` | `payments` | Zapis płatności; bieżący zakup używa dostawcy `MOCK`. |
-| `payment_webhook_event` | `payments` | Model deduplikacji przyszłych webhooków operatora, bez działającej obsługi na tej wersji. |
+| `payment_webhook_event` | `payments` | Model deduplikacji webhooków operatora, przygotowany pod integrację płatniczą. Obsługa zakupu korzysta z `MOCK`. |
 | `trainer_settlement` | `reporting` | Jedno rozliczenie pracownika za miesiąc; waluta i wersja operacji. |
 | `trainer_settlement_revision` | `reporting` | Dopisana akceptacja/korekta: kwota, decyzja o niepotwierdzonych godzinach, pełny snapshot JSONB, odcisk źródła, powód i autor. |
 | `trainer_payout` | `reporting` | Ewidencja wypłaty albo wpis odwracający wcześniejszą wypłatę; kwota, data, sposób i uzasadnienie. Nie inicjuje przelewu. |
 | `stored_file` | `files` | Lokalizacja treści, nazwa, typ, rozmiar, suma kontrolna, wymiary i opcjonalna miniatura. |
 | `audit_log` | `audit` | Autor, moduł, typ/ID obiektu, działanie, zmiany JSONB, powód i czas. |
-| `calendar_feed` | `integrations` | Tabela dla prywatnego linku kalendarza; na opisanym `mainie` nie ma jeszcze obsługującej ją funkcji. |
+| `calendar_feed` | `integrations` | Model prywatnego linku kalendarza, bez obsługującej go funkcji w aplikacji. |
 | `event_publication` | Infrastruktura Modulith / `shared` | Rejestr trwałych publikacji do listenerów, próby i zakończenie dostarczenia. |
 
-Starsze rezerwacje grupowe bez zapisanego kompletu warunków odwołania nie są automatycznie przeliczane według dzisiejszych zasad. Samodzielne odwołanie może wtedy zwrócić `CANCELLATION_TERMS_UNAVAILABLE`, mimo że zapis pozostaje widoczny w historii. Nie należy uzupełniać takich danych domniemanym skutkiem finansowym bez ustalenia historycznych warunków.
+Rezerwacje grupowe utworzone bez kompletu zapisanych warunków odwołania wymagają ustalenia historycznych zasad. Samodzielne odwołanie takiej rezerwacji może zwrócić `CANCELLATION_TERMS_UNAVAILABLE`, a zapis pozostaje widoczny w historii. Bieżąca konfiguracja nie jest automatycznie podstawiana za brakujące warunki, ponieważ zmieniałaby skutek finansowy wcześniejszej decyzji uczestnika.
 
 ## Integralność i współbieżność
 
@@ -167,20 +165,20 @@ Kluczowe zabezpieczenia danych są połączeniem ograniczeń bazy i transakcji a
 
 W finansowaniu rezerwacji stosowana jest kolejność: termin → rezerwacje/kolejka → karnety, z porządkowaniem identyfikatorów karnetów przy operacji zbiorczej. Rezerwacja jest najpierw tworzona bez przypiętego finansowania, potem właściciel karnetu waliduje i blokuje uprawnienie, a dopiero następnie finansowanie jest przypinane. Ma to znaczenie dla kluczy obcych i uniknięcia zakleszczeń.
 
-Dziennik karnetu, audyt oraz rewizje i wypłaty są dopisywane zgodnie z kontraktem aplikacji. Nie należy utożsamiać tego z uniwersalną blokadą `UPDATE`/`DELETE` dla uprzywilejowanego użytkownika bazy.
+Dziennik karnetu, audyt oraz rewizje i wypłaty są dopisywane przez usługi aplikacyjne. Zasada ta jest egzekwowana w ich logice; baza nie nakłada uniwersalnego zakazu `UPDATE`/`DELETE` na uprzywilejowanego użytkownika SQL.
 
 ## Elementy schematu bez pełnej implementacji
 
 - `local_credential` - aplikacja używa Firebase Authentication i nie ma lokalnego logowania hasłem Spring Security.
-- `payment_webhook_event` - brak realnego operatora i webhooków potwierdzających płatności. Samo istnienie tabeli nie oznacza integracji Przelewy24.
+- `payment_webhook_event` - przygotowany rejestr zdarzeń operatora; zakup karnetu używa płatności `MOCK`, bez realnych webhooków.
 - `staff_rate` - brak automatycznego liczenia wynagrodzenia ze stawek. Kwota miesięcznego rozliczenia jest zatwierdzana ręcznie.
 - `trainer_note` - osobny model notatek jest w schemacie, lecz zaimplementowana karta korzysta z `trainee_card` i `health_note`.
-- `calendar_feed` - funkcja synchronizacji kalendarza jest w otwartym PR #303, poza zakresem opisanego commita.
+- `calendar_feed` - struktura prywatnego kanału kalendarza; moduł `integrations` nie udostępnia jeszcze jego obsługi.
 - `reservation.client_confirmed_at` - istnieje w modelu, lecz obecny personalny przepływ nie wymaga drugiego potwierdzenia przez klienta; obsługuje zgłoszenie niezgodności.
 
 ## Rozwój schematu po V2
 
-| Migracje | Zmiana ważna przy odczytywaniu starego modelu |
+| Migracje | Zmiana |
 | --- | --- |
 | V3-V4, V8 | Słowniki ról i szczegółowych uprawnień, w tym administrator. |
 | V5 | Usunięcie pojemności jednostkowej sali i zastąpienie `units_used` flagą `blocks_whole_room`. |
@@ -195,7 +193,7 @@ Dziennik karnetu, audyt oraz rewizje i wypłaty są dopisywane zgodnie z kontrak
 | V31 | Preferencje według roli i kanału, flaga widoczności `notification.in_app`. |
 | V32 | Nagłówki rozliczeń miesięcznych, rewizje ze snapshotem i ewidencja wypłat. |
 
-Numery mają lukę V22; sama luka nie jest błędem Flyway. Źródłem struktury jest uporządkowana sekwencja istniejących migracji, a źródłem przykładowych danych są osobne powtarzalne seedy. Nie należy utożsamiać uruchomienia seeda z migracją produkcyjnego schematu.
+Flyway wykonuje uporządkowaną sekwencję istniejących migracji; numeracja pomija V22. Migracje wersjonowane zmieniają strukturę bazy, a osobne powtarzalne seedy dostarczają dane przykładowe do środowisk testowych.
 
 ## Źródła
 

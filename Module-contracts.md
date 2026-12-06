@@ -1,22 +1,20 @@
 # Kontrakty między modułami
 
-> Kontrakty dostępne w `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Nazwy poniżej odpowiadają istniejącym typom Javy; nie są propozycją przyszłych endpointów.
-
-Ta strona opisuje współpracę wewnątrz jednego backendu. Publiczny kontrakt modułu nie jest tym samym co jego REST API. Konwencje HTTP i kody błędów są opisane osobno: [API](API-Convention), [Błędy](API-Error-codes). Ogólna mapa zależności: [Moduły backendu](Backend-modules).
+Moduły współpracują wewnątrz backendu przez publiczne typy Javy. Kontrakty określają dostępne operacje, dane i wymagania transakcyjne. REST API udostępnia przypadki użycia klientom mobilnym i panelowi administratora; jego reguły opisują [Konwencje API](API-Convention) i [Kody błędów](API-Error-codes). Zależności między obszarami przedstawiają [Moduły backendu](Backend-modules).
 
 ## Sposoby współpracy
 
 | Mechanizm | Kiedy jest używany | Co wynika z wyboru |
 | --- | --- | --- |
 | Synchroniczne wywołanie kontraktu | Odczyt danych właściciela, walidacja lub zmiana potrzebna do zakończenia operacji. | Wyjątek może przerwać operację; kilka modułów może uczestniczyć w jednej transakcji PostgreSQL. |
-| Synchroniczny `@EventListener` | Skutki zdarzenia, które muszą powstać razem ze zmianą biznesową. | Zdarzenie nie oznacza automatycznie pracy w tle. Przykład: rozliczenie rezerwacji po odwołaniu terminu przez studio. |
+| Synchroniczny `@EventListener` | Skutki zdarzenia, które muszą powstać razem ze zmianą biznesową. | Listener działa w wątku wydawcy i może uczestniczyć w jego transakcji, np. przy rozliczeniu rezerwacji po odwołaniu terminu przez studio. |
 | `@TransactionalEventListener` | Czynność wykonywana po zatwierdzeniu źródłowej transakcji. | Wymaga rozróżnienia pracy w tym samym wątku i listenera oznaczonego dodatkowo `@Async`. |
 | `@Async` + `@TransactionalEventListener` | Wysyłka powiadomień po zmianie biznesowej. | Nieudana próba push nie cofa zapisu zajęć. Modulith rejestruje publikację i umożliwia ponowne dostarczenie. |
-| Port z implementacją w innym module | Użytkownik danych określa wymagany kontrakt, a dostawca go implementuje. | Unika się zależności klas w obie strony. Nie oznacza to zmiany właściciela tabeli. |
+| Port z implementacją w innym module | Użytkownik danych określa wymagany kontrakt, a dostawca go implementuje. | Kierunek importów pozostaje jednostronny; odpowiedzialność za dane pozostaje po stronie dostawcy. |
 
 ## Katalog najważniejszych operacji
 
-Pełne sygnatury, rekordy wyników i dokumentacja Javadoc znajdują się w podlinkowanych katalogach. Poniżej są kontrakty potrzebne do zrozumienia procesów, a nie mechaniczny spis każdej publicznej klasy czy DTO.
+Katalog grupuje porty według ich roli w procesach biznesowych. Podlinkowane pakiety zawierają sygnatury metod, typy wyników i Javadoc.
 
 | Moduł / źródła | Kontrakty | Znaczenie dla innych obszarów |
 | --- | --- | --- |
@@ -31,18 +29,18 @@ Pełne sygnatury, rekordy wyników i dokumentacja Javadoc znajdują się w podli
 | [booking](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/booking) | `Participations`, `ClassAutoCancellation`, `BookingOpenings`, `GroupAutoBooking` | Uczestnictwo i wyniki rezerwacji dla odczytów, okresowe sprawdzenie minimum uczestników, rozpoczęcie zapisów i automatyczny zapis członków stałych grup. |
 | [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `BookingEntitlements`, `MakeupEntitlements` | Sprawdzenie i zarezerwowanie finansowania, jednorazowe wykorzystanie/zwrot wejścia albo odróbki. Operacje odbywają się w transakcji koordynatora rezerwacji. |
 | [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `PersonalTrainingAccounting`, `PassPurchases` | Podgląd i wykonanie skutku odwołania/sporu oraz utworzenie i aktywacja karnetu po zakupie. |
-| [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `TraineePasses`, `TraineeMakeupCredits`, `PassUsageHistory`, `PassChangeHistory`, `PassHolders`, `PassSales`, `ExpiringPasses` | Projekcje karnetów i odróbek, historii, aktywności, sprzedaży i zbliżających się wygaśnięć. Nie dają dostępu do repozytorium JPA. |
+| [membership](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/membership) | `TraineePasses`, `TraineeMakeupCredits`, `PassUsageHistory`, `PassChangeHistory`, `PassHolders`, `PassSales`, `ExpiringPasses` | Projekcje karnetów i odróbek, historii, aktywności, sprzedaży i zbliżających się wygaśnięć. Dane są udostępniane jako wyniki odczytu, bez eksportowania repozytorium JPA. |
 | [documents](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/documents) | `DocumentRequirements`, `DocumentAcceptanceStatus`, `MarketingConsents` | Brakujące wymagane zgody przy rezerwacji, stan akceptacji i odbiorcy dopuszczający komunikaty marketingowe. |
 | [communication](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/communication) | `PersonalAnnouncements` | Termin ostatniego ogłoszenia skierowanego indywidualnie do konta, wykorzystywany w raportowaniu klientów. |
 | [files](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/files) | `StoredFiles` | Walidacja, przechowanie, pobranie i usunięcie treści wraz z metadanymi. Uprawnienie do wiadomości ustala wywołujący obszar komunikacji. |
-| [audit](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/audit) | `AuditLog` | Dopisanie działania/różnic i odczyt historii wskazanego obiektu. Nie jest uniwersalnym automatycznym przechwyceniem każdej zmiany SQL. |
-| [shared.api](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api) | `ApiException`, `ApiProblem`, `Money`, odpowiedzi list/stron i pomocnicze typy autoryzacji | Wspólny format kontraktu technicznego; nie przechowuje wspólnej encji biznesowej wszystkich modułów. |
+| [audit](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/audit) | `AuditLog` | Dopisanie działania/różnic i odczyt historii wskazanego obiektu. Zapis audytu jest jawnie wywoływany przez obsługę danej operacji. |
+| [shared.api](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api) | `ApiException`, `ApiProblem`, `Money`, odpowiedzi list/stron i pomocnicze typy autoryzacji | Wspólne formaty i pomocnicze typy techniczne. Modele biznesowe pozostają w poszczególnych modułach. |
 
-`payments` i `reporting` realizują własne przypadki HTTP, korzystając z tych kontraktów. `integrations` nie ma jeszcze portów ani działającej synchronizacji kalendarza na opisanym `mainie`.
+`payments` i `reporting` realizują własne przypadki HTTP, korzystając z tych kontraktów. `integrations` zawiera deklarację granicy modułu; porty i synchronizacja kalendarza pozostają do zaimplementowania.
 
 ## Porty odwracające zależność
 
-Trzy ważne przykłady pokazują, dlaczego położenie interfejsu nie jest równoznaczne z położeniem danych:
+Port jest umieszczany po stronie modułu zgłaszającego potrzebę. Implementacja pozostaje przy danych, co pozwala uniknąć cyklu zależności:
 
 | Kontrakt | Zgłasza potrzebę | Implementuje / dostarcza dane |
 | --- | --- | --- |
@@ -57,7 +55,7 @@ flowchart LR
     B --> R[Rezerwacje i kolejka]
 ```
 
-Strzałka implementacji pokazuje zależność kodu od interfejsu. W czasie wykonania grafik otrzymuje odpowiedź z implementacji `booking`; nie otwiera drugiej usługi sieciowej.
+Strzałka implementacji pokazuje zależność kodu od interfejsu. W czasie wykonania Spring wstrzykuje implementację z `booking`, a grafik wywołuje ją w tym samym procesie.
 
 ## Wymagania transakcyjne kontraktów finansowania
 
@@ -74,7 +72,7 @@ Przy wywołaniu `BookingEntitlements.reserve` koordynator ma już blokadę termi
 | `PersonalTrainingAccounting.settleDispute` | Rozlicza wejście jako wykorzystane, a następnie wykonuje wybraną korektę lub przyznaje odróbkę; wynik jest odrębnym faktem decyzji. |
 | `PassPurchases.createPending/activate` | Tworzy oczekujący karnet przy zamówieniu i aktywuje go wraz z potwierdzeniem obsługiwanej płatności. |
 
-Komentarz „idempotentny” dotyczy konkretnej operacji i jej klucza. Nie oznacza, że wszystkie endpointy można ponowić z dowolnymi zmienionymi parametrami. Przykładowo ponowna zapłata już opłaconego zamówienia `MOCK` kończy się `ORDER_NOT_PAYABLE`; rozliczenia pracowników mają osobny UUID operacji i kontrolę zgodności ponowienia.
+Ochrona przed ponownym wykonaniem zależy od operacji i jej klucza. Operacje wejść sprawdzają istniejący przydział i dziennik. Ponowna zapłata już opłaconego zamówienia `MOCK` kończy się `ORDER_NOT_PAYABLE`. Rozliczenia pracowników mają osobny UUID operacji; ponowienie wymaga zgodności autora i parametrów z pierwszym wywołaniem.
 
 ## Zdarzenia domenowe i ich odbiorcy
 
@@ -92,17 +90,17 @@ Komentarz „idempotentny” dotyczy konkretnej operacji i jej klucza. Nie oznac
 | `SubstitutionDecided` | `scheduling` | `communication` informuje zainteresowanych prowadzących o rozstrzygnięciu; po commicie. |
 | `PassLastEntryUsed` | `membership` | `communication` informuje o wykorzystaniu ostatniego dostępnego wejścia; po commicie. |
 
-Wewnątrz `communication` istnieją ponadto zdarzenia `MessageSent` i `AnnouncementSent`. Nie są kontraktem eksportującym implementację rozmów do wszystkich modułów. `SeriesChange` jest rekordem opisującym zmianę serii, a nie osobną kolejką zdarzeń do zewnętrznego brokera.
+`MessageSent` i `AnnouncementSent` obsługują wewnętrzne procesy `communication`. `SeriesChange` jest rekordem danych opisującym zmianę serii. Współpraca modułów korzysta z mechanizmów Springa w jednym procesie, bez zewnętrznego brokera zdarzeń.
 
-Modulith zapisuje publikacje dla listenerów transakcyjnych w `event_publication`. Powiadomienia korzystają również z własnych kluczy deduplikacji. Jest to mechanizm ponownego dostarczania i ograniczania duplikatów, a nie deklaracja transakcji rozproszonej z FCM czy gwarancja pojedynczego fizycznego dostarczenia push na telefon. Sposób retry i preferencje: [Powiadomienia](Notifications).
+Modulith zapisuje publikacje dla listenerów transakcyjnych w `event_publication` i umożliwia ponowienie nieukończonej obsługi. Powiadomienia korzystają również z własnych kluczy deduplikacji. Wysyłka do FCM odbywa się poza transakcją PostgreSQL, więc ponowienie po przerwaniu komunikacji może doprowadzić do powtórnego fizycznego dostarczenia push. Sposób retry i preferencje: [Powiadomienia](Notifications).
 
 ## Jak zmieniać kontrakt
 
 1. Określić właściciela reguły i koordynatora całego przypadku użycia.
 2. Zdefiniować potrzebne dane wejścia/wyjścia, semantykę `null`, autoryzację, wersję, klucz ponowienia i wymagane blokady.
-3. Wybrać współpracę synchroniczną albo zdarzenie zgodnie z oczekiwaną spójnością. Skutek wymagany do powodzenia rezerwacji nie powinien zostać przypadkowo odsunięty za commit.
+3. Wybrać moment współpracy zgodnie z wymaganą spójnością. Skutki warunkujące powodzenie rezerwacji wykonać w jej transakcji; niezależną wysyłkę powiadomień uruchomić po zatwierdzeniu.
 4. Zmienić implementację i testy konsumentów, sprawdzić `ModuleArchitectureTest` i przypadki równoległych operacji.
-5. Uaktualnić procesy i dokumentację; kontraktu nie należy dopisywać jako wdrożonego wyłącznie dlatego, że istnieje tabela.
+5. Uaktualnić opis procesów i kontraktu razem z implementacją, rozróżniając działającą funkcję od struktury przygotowanej pod dalszy rozwój.
 
 ## Źródła szczegółowych reguł
 

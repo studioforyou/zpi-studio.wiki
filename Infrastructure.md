@@ -1,24 +1,21 @@
-# Infrastruktura i środowiska
+# Infrastruktura
 
-> Stan konfiguracji: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/tree/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026. Opis deklaracji Terraform nie jest potwierdzeniem aktualnego stanu zasobów w konsoli GCP.
+System ma lokalne środowisko `dev` oraz chmurowe `stage`. Klienci nazywają wariant chmurowy `staging`; backend i Terraform używają nazwy `stage`.
 
-## Co obecnie istnieje w repozytorium
-
-Dwa warianty pracy są skonfigurowane: lokalny `dev` i chmurowy `stage`. Aplikacje klienckie nazywają drugi wariant `staging`, a backend i Terraform `stage`. To nazwy tego samego przeznaczenia, nie dodatkowe środowiska.
+## Środowiska
 
 | Element | Dev | Stage |
 |---|---|---|
-| Backend | Spring Boot na komputerze lub Compose | Cloud Run `zpi-backend-stage` |
-| PostgreSQL | obraz `postgres:18-alpine`, `zpi_studio` | Cloud SQL PostgreSQL 18, baza `zpi` |
-| Uwierzytelnianie | Firebase projektu dev | Firebase tego samego projektu GCP co backend stage |
-| Dane przykładowe | profil `dev` włącza seed | profil `stage` również włącza seed |
-| Pliki | lokalny katalog / wolumen | prywatny bucket GCS |
-| E-mail / push | rekomendowane `LOG`; opcjonalnie Brevo/FCM | `BREVO` / `FCM` |
-| Prace okresowe | lokalny scheduler zadania powiadomień | Cloud Scheduler wywołujący endpoint OIDC |
-| Panel | lokalny Vite | konfiguracja klienta do stage; hosting nie jest dostarczony |
-| Dystrybucja mobile | `flutter run` / lokalny build | brak automatycznego wydania sklepowego |
+| Backend | Spring Boot w IDE lub Compose | Cloud Run `zpi-backend-stage` |
+| Baza | PostgreSQL 18 w Compose, `zpi_studio` | Cloud SQL PostgreSQL 18, baza `zpi` |
+| Logowanie | Firebase projektu dev | Firebase projektu GCP dla stage |
+| Dane przykładowe | Profil `dev` włącza seed | Profil `stage` włącza seed |
+| Pliki | Katalog / wolumen | Prywatny bucket GCS |
+| E-mail / push | `LOG` albo Brevo/FCM | `BREVO` / `FCM` |
+| Zadania okresowe | Scheduler w aplikacji | Cloud Scheduler |
+| Panel | Lokalny Vite | Vite z konfiguracją i proxy stage |
 
-Katalogu `envs/prod` ani workflow publikującego panel lub aplikację do sklepów nie ma. Produkcyjny wariant jest możliwym rozszerzeniem modułu, nie wdrożonym środowiskiem.
+Terraform jest podzielony na moduł `infrastructure/modules/app` i wywołujący go katalog `envs/stage`.
 
 ## Topologia
 
@@ -34,67 +31,70 @@ flowchart LR
     Run --> Mail["Brevo"]
     Run --> Push["Firebase Cloud Messaging"]
     Scheduler["Cloud Scheduler"] -->|OIDC: konto schedulera| Run
-    Actions["GitHub Actions"] -->|WIF / krótkotrwałe poświadczenia| Registry["Artifact Registry"]
+    Actions["GitHub Actions"] -->|WIF| Registry["Artifact Registry"]
     Registry -->|obraz oznaczony SHA| Run
 ```
 
-Strzałka do panelu oznacza korzystanie z API, nie istniejący hosting frontendu na GCP. Przeglądarka panelu używa ścieżek względnych; hosting musi zapewnić reverse proxy `/api`.
+Panel wysyła żądania na ścieżki względne. Jego hosting wymaga przekazywania `/api` do backendu pod tym samym origin. Dostarczona konfiguracja uruchamia panel lokalnie.
 
-## Zasoby Terraform i granice dostępu
+## Zasoby
 
-Moduł `infrastructure/modules/app` jest współdzielonym stosem jednego środowiska; `envs/stage` przekazuje do niego parametry. Każde środowisko powinno mieć własny stan.
-
-| Zasób | Konkretna konfiguracja |
+| Zasób | Konfiguracja |
 |---|---|
-| Sieć | VPC bez automatycznych podsieci, podsieć Cloud Run `10.10.0.0/24` dla stage, Private Service Access do Cloud SQL |
-| Cloud SQL | PostgreSQL 18, `db-f1-micro`, `ZONAL`, prywatny adres, wymagane szyfrowane połączenia, automatyczny wzrost dysku |
-| Odtwarzanie bazy | backupy włączone, PITR włączone, ochrona przed usunięciem domyślnie włączona |
-| Cloud Run | region domyślnie `europe-central2`, minimum 0 i maksimum 2 instancje, port 8080, Direct VPC egress `PRIVATE_RANGES_ONLY` |
-| Dostęp do usługi | `INGRESS_TRAFFIC_ALL`; przy `allow_public_ingress=true` rola invoker dla `allUsers`. Dostęp biznesowy nadal sprawdza Spring Security |
-| Artefakty | repozytorium obrazów `zpi-studio`, obrazy backendu |
-| Załączniki | bucket `<project_id>-files`, `STANDARD`, uniform bucket-level access, blokada publicznego dostępu |
-| Sekrety | wygenerowane hasło DB i osobny sekret na klucz Brevo |
-| Scheduler | zadanie `zpi-notifications-stage`, domyślnie co 5 minut, strefa `Europe/Warsaw`, deadline 180 s |
-| Konto backendu | dostęp do konkretnych sekretów, Firebase Authentication Admin, nadawanie FCM, obiekty własnego bucketa |
-| Konto CI/CD | zapis do jednego Artifact Registry, wdrażanie wskazanego Cloud Run i `act as` na koncie backendu |
-| Konto schedulera | wywołanie Cloud Run; backend dodatkowo sprawdza token tego konkretnego konta |
+| Sieć | VPC, podsieć Cloud Run `10.10.0.0/24` dla stage, Private Service Access do Cloud SQL |
+| Cloud SQL | PostgreSQL 18, `db-f1-micro`, `ZONAL`, prywatny adres, szyfrowane połączenia, automatyczny wzrost dysku |
+| Kopie bazy | Backup i PITR włączone; ochrona przed usunięciem instancji |
+| Cloud Run | Domyślny region `europe-central2`, od 0 do 2 instancji, port 8080, Direct VPC egress `PRIVATE_RANGES_ONLY` |
+| Dostęp HTTP | `INGRESS_TRAFFIC_ALL`; `allow_public_ingress=true` nadaje invoker `allUsers`; autoryzację zasobów wykonuje backend |
+| Obrazy | Artifact Registry `zpi-studio` |
+| Załączniki | Bucket `<project_id>-files`, `STANDARD`, uniform bucket-level access i blokada dostępu publicznego |
+| Sekrety | Hasło bazy i klucz Brevo |
+| Scheduler | `zpi-notifications-stage`, co 5 minut, `Europe/Warsaw`, deadline 180 s |
 
-Terraform nie ustawia jawnie budżetu CPU/RAM kontenera. Dockerfile uruchamia JVM z `-XX:MaxRAMPercentage=60`; procent odnosi się do faktycznego limitu kontenera. Nie należy traktować domyślnych wartości platformy jako przyjętego profilu wydajności lub potwierdzonego limitu użytkowników.
+JVM korzysta z `-XX:MaxRAMPercentage=60`. CPU i RAM kontenera dobiera się do obciążenia w konfiguracji usługi; moduł Terraform nie ustawia ich jawnie.
 
-Bucket nie ma włączonego soft delete: `retention_duration_seconds=0`. Skasowanie pliku po usunięciu wiadomości nie jest odwracalne przez funkcję aplikacji. Pobieranie i autoryzacja odbywają się przez backend - klient nie dostaje publicznego ani podpisanego URL do obiektu.
+## Konta serwisowe
 
-## Sekrety i konfiguracja procesu
+| Konto | Dostęp |
+|---|---|
+| Backend | Odczyt konkretnych sekretów, Firebase Authentication Admin, wysyłanie FCM i obiekty własnego bucketa |
+| CI/CD | Zapis obrazów w jednym Artifact Registry, wdrażanie wskazanego Cloud Run i `act as` na koncie backendu |
+| Scheduler | Wywołanie Cloud Run; endpoint dodatkowo sprawdza token tego konta |
 
-Backend dostaje połączenie JDBC przez prywatny adres z `sslmode=require`. Hasło DB i klucz Brevo pochodzą z Secret Manager, wersja `latest`. Firebase Admin SDK i klient GCS używają na Cloud Run poświadczeń przypisanego konta serwisowego; nie trzeba montować pliku klucza.
+Backend łączy się z Cloud SQL przez JDBC z hasłem, po sieci prywatnej i z `sslmode=require`. W Cloud Run Firebase Admin SDK i GCS korzystają z poświadczeń przypisanego konta serwisowego.
 
-Hasło DB powstaje w Terraform i jego wartość znajduje się również w stanie. Klucz Brevo jest dodawany poza Terraform: moduł tworzy sam sekret, aby wartość klucza nie trafiła do stanu.
+Hasło bazy jest generowane przez Terraform, przechowywane w Secret Manager oraz w chronionym stanie Terraform. Wartość klucza Brevo dodaje się bezpośrednio do Secret Manager.
+
+## Konfiguracja aplikacji
 
 | Zmienna | Znaczenie |
 |---|---|
 | `SPRING_PROFILES_ACTIVE` | `stage` |
-| `SPRING_DATASOURCE_*` | adres, użytkownik i hasło bazy |
-| `FIREBASE_PROJECT_ID` | projekt akceptowanych tokenów użytkowników oraz Admin SDK |
-| `MAIL_PROVIDER / MAIL_FROM / BREVO_API_KEY` | rzeczywista wysyłka zaproszeń |
+| `SPRING_DATASOURCE_*` | Połączenie z bazą |
+| `FIREBASE_PROJECT_ID` | Projekt akceptowanych tokenów i Admin SDK |
+| `MAIL_PROVIDER / MAIL_FROM / BREVO_API_KEY` | Wysyłka zaproszeń |
 | `PUSH_PROVIDER` | `FCM` |
-| `FILE_STORAGE_PROVIDER / FILE_STORAGE_BUCKET` | `GCS` i prywatny bucket |
-| `INVITATION_LINK_BASE_URL` | adres strony akceptacji zaproszenia |
-| `JOBS_OIDC_AUDIENCE / JOBS_OIDC_SERVICE_ACCOUNT` | oczekiwany odbiorca i konto tokenu schedulera |
+| `FILE_STORAGE_PROVIDER / FILE_STORAGE_BUCKET` | `GCS` i nazwa bucketa |
+| `INVITATION_LINK_BASE_URL` | Strona przyjęcia zaproszenia |
+| `JOBS_OIDC_AUDIENCE / JOBS_OIDC_SERVICE_ACCOUNT` | Audience i konto tokenu schedulera |
 
-Aktualny `envs/stage/main.tf` ustawia stronę zaproszenia na `http://10.0.2.2:5173/invite`, czyli lokalny panel widziany z emulatora. Nie jest to docelowy adres dla użytkowników spoza stanowiska dewelopera. Publikacja panelu wymaga zmiany tego ustawienia.
+Sekrety bazy i Brevo są pobierane z wersji `latest`. Stage kieruje linki zaproszeń na `http://10.0.2.2:5173/invite`, czyli lokalny panel widziany z emulatora. Przy publikacji panelu trzeba ustawić jego adres w `INVITATION_LINK_BASE_URL`.
+
+Załączniki pobiera się przez API wiadomości. Bucket ma wyłączone soft delete; po usunięciu wiadomości zawartość jest fizycznie kasowana. Zasady kopii i odtwarzania opisuje [runbook](Operations).
 
 ## Zadania okresowe
 
-Cloud Scheduler wysyła `POST /internal/jobs/notifications/run` z Google OIDC. Spring wymaga właściwego wystawcy, audience, e-maila konta serwisowego oraz `email_verified=true`. Token użytkownika Firebase nie zastępuje tego tokenu. Gdy oczekiwane audience lub konto nie są ustawione, endpoint odrzuca żądania.
+Cloud Scheduler wysyła `POST /internal/jobs/notifications/run` z Google OIDC. Backend sprawdza issuer, audience oraz zweryfikowany e-mail konta schedulera.
 
-`NotificationJobs` kolejno wykonuje automatyczne odwoływanie zbyt mało obsadzonych zajęć, automatyczne zapisy stałych grup, przypomnienia o zajęciach i karnetach, powiadomienia o otwarciu zapisów, ponowienia dostarczeń oraz obsługę niedokończonych zdarzeń. Części są izolowane: błąd jednej jest zapisywany w logu, a kolejne nadal działają.
+Job wykonuje automatyczne odwołania, zapisy stałych grup, przypomnienia i ponowienia dostarczeń. Przebieg oraz diagnostykę opisują [Powiadomienia](Notifications) i [Utrzymanie](Operations).
 
-Osobny `WaitlistOfferExpiry` ma w aplikacji timer co minutę. Cloud Run z minimum 0 instancji i CPU zależnym od obsługi żądań nie zapewnia ciągłej pracy tego timera. Operacje na zajęciach również rozliczają wygasłe oferty. Terminowego działania w zupełnie nieaktywnym studiu nie należy utożsamiać z gwarantowanym minutowym SLA. Szczegóły: [Utrzymanie](Operations) i [Ograniczenia](Limitations-and-roadmap).
+Osobny timer wygasza oferty kolejki wewnątrz aplikacji. Przy skalowaniu Cloud Run do zera przetwarzanie wygasłych ofert jest również wykonywane przy kolejnych operacjach nad zajęciami.
 
-## Pierwsze przygotowanie stage
+## Przygotowanie stage
 
-Wymagane są Terraform `>=1.16`, Google Cloud CLI, projekt z billingiem, Firebase skonfigurowany dla tego projektu i uprawnienia do tworzenia zasobów. Plik blokady wersji providerów należy zachować; deklaracje używają `hashicorp/google ~>8.7` i `hashicorp/random ~>3.9`.
+Wymagane są Terraform `>=1.16`, Google Cloud CLI, projekt z billingiem, Firebase oraz uprawnienia do tworzenia zasobów. Providery mają zakresy `google ~>8.7` i `random ~>3.9`; plik blokady wersji przechowujemy w repozytorium.
 
-Stan używa backendu GCS `studioforyou-tfstate-stage` z prefiksem `stage`. Ten bucket stanu jest założeniem inicjalizacji, a nie zasobem tworzonym przez moduł aplikacji. Dostęp do niego wymaga osobnego przygotowania.
+Stan używa bucketa GCS `studioforyou-tfstate-stage` i prefiksu `stage`. Bucket stanu oraz dostęp do niego przygotowuje administrator środowiska.
 
 Z `infrastructure/envs/stage/`:
 
@@ -106,13 +106,17 @@ terraform init
 terraform plan
 ```
 
-W `terraform.tfvars` trzeba uzupełnić `project_id` i zweryfikowany w Brevo `mail_from`. Na Windows kopiowanie pliku można wykonać przez `Copy-Item`.
+W PowerShell zamiast `cp` można użyć `Copy-Item`. Uzupełnij `project_id` i zweryfikowany w Brevo `mail_from`.
 
-Pierwsza rewizja Cloud Run wymaga istniejącej wersji sekretu Brevo. Przy pierwszym uruchomieniu przygotowuje się sam sekret, dodaje wartość bez umieszczania jej w historii poleceń, a dopiero następnie stosuje pełny plan. Repozytorium opisuje bootstrap z `terraform apply -target=module.app.google_secret_manager_secret.brevo_api_key`; targeted apply jest wyjątkiem tej zależności startowej, nie codziennym sposobem wdrażania.
+Przy pierwszym wdrożeniu:
 
-`terraform apply` tworzy infrastrukturę i początkowy obraz demonstracyjny Cloud Run. Właściwy obraz aplikacji wdraża Backend CD. Moduł ignoruje późniejsze zmiany obrazu i etykiet rewizji, aby kolejne `apply` nie cofnęło wdrożenia.
+1. Utwórz sekret Brevo: `terraform apply -target=module.app.google_secret_manager_secret.brevo_api_key`.
+2. Dodaj wartość klucza do Secret Manager bez zapisywania jej w historii poleceń.
+3. Zastosuj pełny plan przez `terraform apply`.
+4. Odczytaj `terraform output` i skonfiguruj środowisko GitHub `stage` według [CI/CD](CI-CD-process).
+5. Wdróż obraz aplikacji przez Backend CD i sprawdź healthcheck.
 
-Po przygotowaniu odczytaj `terraform output` i skonfiguruj środowisko GitHub `stage` zgodnie z [CI/CD](CI-CD-process). Dokumentacja nie oznacza, że te operacje zostały wykonane podczas jej opracowania.
+Terraform początkowo ustawia obraz demonstracyjny Cloud Run. Późniejsze obrazy i etykiety rewizji są zarządzane przez CD i pomijane przez `ignore_changes`.
 
 ## Źródła
 

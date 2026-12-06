@@ -1,73 +1,73 @@
 # Przepływy biznesowe
 
-Ta strona opisuje współpracę klienta, trenera i administratora w działającej aplikacji. Szczegóły granic modułów, transakcji i zdarzeń znajdują się w [przepływach technicznych](Module-workflows), a struktura danych w [modelu domeny](Domain-model-and-modules).
+Klient, trener i administrator pracują na wspólnych danych studia. Rezerwacja łączy uczestnika, termin i źródło wejścia; zmiany są widoczne w grafiku, karnetach i odpowiednich historiach. Ta strona opisuje przebieg codziennych zadań. Kontrakty, transakcje i zdarzenia opisują [przepływy modułów](Module-workflows).
 
-Stan opisu: `main` [`22b98bc`](https://github.com/studioforyou/zpi-studio/commit/22b98bc47075851167b0ac62ed9c3327dd9ba4bf), 6 grudnia 2026 r. Nazwy funkcji odpowiadają [obecnej aplikacji mobilnej](Mobile-application) i [panelowi administratora](Admin-application).
+## Konto, uczestnik i rodzina
 
-## 1. Konto, uczestnik i rodzina
+**Konto** identyfikuje osobę logującą się. **Profil uczestnika** jest właścicielem karnetu i osobą zapisywaną na zajęcia. **Profil pracownika** opisuje prowadzącego. Jedno konto może obsługiwać obie role oraz profile dzieci.
 
-**Konto** jest tożsamością logowania. **Profil uczestnika** jest osobą zapisywaną na zajęcia i właścicielem karnetu. **Profil pracownika** opisuje prowadzącego. Jedno konto może mieć obie role oraz działać w imieniu dzieci. Dziecko może mieć profil bez własnego konta.
+Uprawniony pracownik lub administrator wysyła zaproszenie. Odbiorca otwiera link z tokenem i przyjmuje zaproszenie. Po logowaniu Firebase aplikacja pobiera z backendu status konta, role i dostępne profile.
 
-Zaproszenie wysłane przez uprawnionego pracownika/administratora prowadzi do publicznego ekranu przyjęcia zaproszenia. Token zaproszenia jest dowodem dostępu do tej operacji; zwykły login Firebase nie tworzy automatycznie aktywnego konta w studiu. Po zalogowaniu backend zwraca status, role i dopuszczalne profile.
+Rodzic wybiera dziecko jako uczestnika zakupu, zapisu, akceptacji dokumentu lub odwołania. Backend sprawdza jego relację opieki. W historii wykonawcą pozostaje konto rodzica, a właścicielem karnetu lub rezerwacji dziecko. Każda osoba korzysta z własnych uprawnień, również przy wspólnym widoku rodziny.
 
-Wybór dziecka zmienia uczestnika operacji, nie osobę uwierzytelnioną. Zapis, zakup, zgoda i odwołanie nadal są wykonywane przez konto rodzica, z serwerowym sprawdzeniem opieki. Wspólny widok rodziny nie pozwala zużywać karnetu jednej osoby na zapis drugiej.
+## Zakup i przedłużenie karnetu
 
-## 2. Zakup i przedłużenie karnetu
+Klient otwiera **Karnety → Kup karnet**, wybiera osobę, wariant oferty i początek ważności. Może wskazać datę albo rozpoczęcie po innym karnecie tej osoby. Akceptuje warunki sprzedaży i składa zamówienie.
 
-Klient otwiera **Karnety → Kup karnet**, wybiera osobę, wariant oferty i początek ważności. Początek jest konkretną datą albo następuje po wskazanym karnecie tej osoby; obu wariantów nie podaje się jednocześnie. Wymagana jest akceptacja warunków sprzedaży.
+1. System zapisuje cenę zamówienia i tworzy oczekujący karnet.
+2. Potwierdzenie płatności zmienia zamówienie na opłacone i aktywuje karnet w jednej transakcji.
+3. Klient widzi ważność i dostępne wejścia dla wybranej osoby.
 
-1. Złożenie zamówienia zapisuje pozycję z ceną i tworzy oczekujący karnet.
-2. Osobny krok płatności zmienia zamówienie na opłacone i aktywuje karnet w jednej transakcji.
-3. Po odświeżeniu klient widzi stan i ważność karnetu dla wybranej osoby.
+Płatność działa w trybie **MOCK**: potwierdzenie w aplikacji symuluje opłacenie zamówienia. Integracja z operatorem płatności pozostaje do wdrożenia.
 
-**Płatność jest obecnie symulowana (`MOCK`)**: klient potwierdza ją w aplikacji, a system od razu traktuje ją jako opłaconą. Nie jest to integracja z bankiem, BLIK, operatorem kart ani zweryfikowany webhook prawdziwej bramki. Rozliczenia pracowników to jeszcze inny proces, opisany [osobno](Reporting-and-settlements).
+Przedłużenie może prowadzić do zakupu kolejnego karnetu. Deklaracja rezygnacji z przedłużenia wyłącza odpowiednie przypomnienia. Dotychczasowe rezerwacje zachowują swój stan. Korekty salda, zawieszenia i zmiany ważności trafiają do historii karnetu.
 
-Przedłużenie może prowadzić do nowego zakupu. Odmowa przedłużenia jest zapisaną deklaracją, która wpływa na dalsze przypomnienia, a nie odwołaniem istniejących zapisów. Zmiany salda, zawieszenia i przedłużenia ważności mają własne zapisy historii.
+## Zapis na zajęcia grupowe
 
-## 3. Zapis na zajęcia grupowe
+W **Zajęcia → Wszystkie** klient wybiera termin. Szczegóły pokazują dostępność miejsca, warunki udziału i dopuszczalne źródła wejścia. Po wyborze karnetu lub odróbki klient potwierdza zapis.
 
-W **Zajęcia → Wszystkie** klient wybiera termin i otwiera jego szczegóły. Backend zwraca dostępność miejsca, ewentualny powód odmowy i karnety spełniające warunki na dzień zajęć. Klient wybiera dopuszczalne źródło wejścia i potwierdza zapis.
+Backend sprawdza aktywność uczestnika, okno zapisów, status i pojemność zajęć, wiek, dokumenty, zgodność usługi oraz dostępne uprawnienie. Sprawdzenie następuje ponownie przy zapisie, dzięki czemu równoległe próby zajęcia ostatniego miejsca uwzględniają bieżący stan.
 
-Warunki mogą obejmować: aktywnego uczestnika, czas otwarcia zapisów, status i pojemność zajęć, wiek, wymagane dokumenty, zgodność usługi i karnetu oraz niewykorzystane uprawnienie. Ostateczne sprawdzenie odbywa się w momencie zapisu; podgląd wolnego miejsca nie jest rezerwacją tego miejsca na czas czytania ekranu.
+Skuteczny zapis łączy rezerwację z rozliczeniem wejścia i odświeża saldo. Termin pojawia się w **Zajęcia → Moje**. Trener może zapisać osobę przez szczegóły prowadzonych zajęć zgodnie z jej warunkami. Administrator korzysta z operacji studia, w tym jawnie oznaczonego zapisu bez karnetu.
 
-Skuteczny zapis łączy rezerwację z rozliczeniem wejścia i odświeża grafik oraz saldo. Uczestnik widzi wydarzenie w **Zajęcia → Moje**. Trener może zapisać osobę przez szczegóły swoich zajęć zgodnie z jej warunkami; administrator ma odrębne operacje studia. Miejsce dodane przez studio bez karnetu jest jawnie tak oznaczone i nie ma skutku w saldzie nieistniejącego karnetu.
+## Lista rezerwowa
 
-## 4. Lista rezerwowa
+Na pełnych zajęciach objętych kolejką klient wybiera **Dołącz do listy rezerwowej**. Dołączenie pozostawia saldo bez zmian. Ekran pokazuje pozycję i ewentualną przeszkodę w przydziale, np. brak dokumentu.
 
-Na pełnych zajęciach objętych kolejką klient zamiast zwykłego zapisu dostaje **Dołącz do listy rezerwowej**. Dołączenie samo nie obciąża wejścia. Widok pokazuje pozycję i, jeśli dotyczy, powód blokujący przydział - np. brak dokumentu.
+Po zwolnieniu miejsca system sprawdza kolejno oczekujących i ich aktualną możliwość zapisu. Osoba z niespełnionym warunkiem może zostać pominięta na rzecz kolejnej uprawnionej osoby.
 
-Gdy zwalnia się miejsce, system bierze pod uwagę kolejność oraz aktualną zdolność uczestnika do zapisu. Nieuprawniona w tej chwili osoba może zostać pominięta; pozycja w kolejce nie gwarantuje bezwarunkowej promocji.
-
-| Polityka terminu | Zachowanie |
+| Polityka lub sytuacja | Wynik |
 | --- | --- |
-| Bez wymogu potwierdzenia | Pierwsza uprawniona osoba zostaje automatycznie zapisana. |
-| Z czasem na potwierdzenie | Osoba otrzymuje ofertę miejsca z terminem ważności; musi ją potwierdzić. |
-| Rezygnacja lub wygaśnięcie oferty | Miejsce może zostać przekazane dalej. |
-| Warunki zmieniły się przed potwierdzeniem | Serwer odmawia zapisu i zwraca aktualny powód. |
+| Zapis bez potwierdzenia | Pierwsza uprawniona osoba zostaje automatycznie zapisana. |
+| Oferta z czasem na potwierdzenie | Osoba otrzymuje czasowo utrzymywane miejsce, które musi zaakceptować. |
+| Rezygnacja lub wygaśnięcie oferty | Miejsce może przejść do następnej osoby. |
+| Zmiana warunków przed potwierdzeniem | Serwer odmawia zapisu i podaje aktualną przyczynę. |
 
-**Miejsce do potwierdzenia** jest innym stanem niż aktywna rezerwacja. Reguła i czas ważności oferty wynikają z polityki zajęć, nie ze stałego założenia interfejsu.
+Oferta miejsca staje się rezerwacją po skutecznym potwierdzeniu. Czas na decyzję wynika z polityki terminu.
 
-## 5. Odwołanie i odróbka
+## Odwołanie i odróbka
 
-Przed zatwierdzeniem odwołania klient otrzymuje skutek zwrócony przez serwer. Znaczenie ma termin, obowiązująca polityka, źródło wejścia i warunki zapisane przy rezerwacji. Nie należy z góry zakładać, że każde odwołanie odda zwykłe wejście albo zawsze utworzy odróbkę.
+Przed zatwierdzeniem odwołania aplikacja pokazuje konsekwencję wyliczoną przez serwer. Wynik zależy od czasu odwołania, polityki, źródła wejścia oraz warunków zapisanych przy rezerwacji.
 
-- **Zajęcia grupowe** mają własne reguły zwrotu przy odwołaniu w terminie i po terminie.
-- **Trening personalny** może dać nową odróbkę, zwrócić istniejącą odróbkę, pozostawić wejście utracone albo nie zmienić salda, gdy udział nie był finansowany wejściem. Dostępny wynik zależy także od warunków karnetu.
-- **Odwołanie przez studio** jest inną przyczyną niż odwołanie przez klienta i jest obsługiwane przez osobny przebieg.
+| Przypadek | Zasada |
+| --- | --- |
+| Zajęcia grupowe | Zwrot lub utrata wejścia wynikają z reguł odwołania w terminie i po terminie. |
+| Trening personalny | Możliwe są nowa odróbka, zwrot użytej odróbki, utrata wejścia lub brak zmiany salda, zależnie od finansowania i warunków. |
+| Odwołanie przez studio | Obowiązuje osobna przyczyna i przebieg rozliczenia. |
 
-W personalnym odwołaniu klient wysyła zapamiętaną wersję rezerwacji i oczekiwany skutek. Jeżeli serwer wyliczy inny skutek lub ważność odróbki, zwraca `CANCELLATION_CONSEQUENCE_CHANGED`. Ekran powinien pobrać i przedstawić nowe warunki; użytkownik potwierdza je ponownie.
+Przy odwołaniu personalnym klient wysyła wersję rezerwacji i oczekiwany skutek. Jeżeli konsekwencja lub ważność odróbki uległa zmianie, `CANCELLATION_CONSEQUENCE_CHANGED` wymaga pobrania nowych warunków i ponownego potwierdzenia.
 
-Dostępna odróbka ma własny termin ważności i warunki wykorzystania. Nie jest dodatkowym saldem dowolnego karnetu. Rezerwacja z odróbki, jej zużycie oraz ewentualny zwrot są związane z konkretnym kredytem i nie mogą zostać wykonane dwa razy. Zakładka/sekcja odróbek pokazuje tylko dostępne uprawnienia; minione i wykorzystane przykłady należą do historii.
+Odróbka ma własną ważność i warunki wykorzystania. Rezerwacja, zużycie oraz zwrot są związane z konkretnym kredytem, co chroni przed podwójnym wykorzystaniem. Sekcja dostępnych odróbek służy do ponownego zapisu; wcześniejsze operacje są w historii.
 
-## 6. Trening personalny: planowanie, obecność i spór
+## Trening personalny: planowanie i odbycie
 
-Trener planuje termin z głównego **Grafiku**, wybierając uczestnika, usługę, czas, salę i dopuszczalny karnet. Podgląd sprawdza m.in. konflikty prowadzącego, sali i uczestnika, dokumenty i pokrycie karnetem. Zapis tworzy wydarzenie, rezerwację i powiązanie źródła wejścia w jednej transakcji; może także rozpocząć przypisanie uczestnika do trenera.
+Trener w **Grafiku** wybiera uczestnika, usługę, czas, salę i dopuszczalny karnet. Podgląd sprawdza konflikty trenera, sali i uczestnika, dokumenty oraz pokrycie karnetem. Zapis tworzy wydarzenie, rezerwację i powiązanie wejścia w jednej transakcji; może także rozpocząć przypisanie uczestnika do trenera.
 
-**Uprawnienie jest rezerwowane przy planowaniu.** Obecna implementacja nie ma osobnego przycisku klienta „potwierdź odbycie” ani mechanizmu, który dopiero po sześciu godzinach od takiego przycisku odejmuje wejście.
+Wejście jest rezerwowane przy planowaniu. Trener oznacza obecność oraz odbycie treningu od rozpoczęcia do 12 godzin po zakończeniu terminu. Oznaczenie zajęć jako odbytych uzupełnia nieoznaczonych uczestników jako obecnych. Po zamknięciu okna administrator może korygować obecność.
 
-Trener oznacza obecność i odbycie treningu. Dla prowadzącego/asystenta okno oznaczania obecności obejmuje czas od rozpoczęcia do 12 godzin po zakończeniu terminu; później korekty obsługuje administrator. Oznaczenie zajęć jako odbytych uzupełnia nieoznaczone osoby jako obecne.
+### Niezgodność i decyzja administratora
 
-Po zakończeniu personalnego terminu i potwierdzeniu przez trenera klient może zgłosić niezgodność, podając powód. Okno jest liczone od `trainer_confirmed_at` według ustawienia studia `personalTrainingDisputeHours` (domyślnie 24 godziny). Sam upływ czasu nie tworzy nowego obciążenia: zamknięcie niezaskarżonego okna jest wyliczane w odczycie stanu.
+Po zakończeniu treningu i potwierdzeniu go przez trenera klient może zgłosić niezgodność z uzasadnieniem. Okno jest liczone od `trainer_confirmed_at` według ustawienia `personalTrainingDisputeHours`, domyślnie 24 godziny. Po jego zamknięciu rozliczenie bez sporu jest prezentowane jako końcowe. Upływ tego czasu pozostawia wcześniej zarezerwowane wejście bez dodatkowego obciążenia.
 
 ```mermaid
 flowchart LR
@@ -80,68 +80,66 @@ flowchart LR
     G --> E
 ```
 
-Diagram przedstawia przebieg biznesowy; warunki serwera wymagają zarówno zakończenia terminu, jak i potwierdzenia przez trenera, niezależnie od kolejności ich odczytu w UI.
+Zgłoszenie wymaga obu warunków: zakończenia terminu i potwierdzenia przez trenera. Klient korzysta z możliwości zgłoszenia niezgodności; osobne potwierdzenie obecności przez klienta nie jest wymaganym etapem.
 
-Administrator w **Niezgodnościach** widzi źródło finansowania i dozwolone opcje. Może uznać spór i oddać wejście/odróbkę, uznać go z przyznaniem nowej odróbki albo odrzucić. Rodzaj źródła, jego ważność i wcześniejsze rozliczenie mogą wykluczać niektóre opcje. Wymagane uzasadnienie, wynik i autor pozostają w historii; ponowne rozstrzygnięcie zamkniętego sporu jest odrzucane.
+W **Niezgodnościach** administrator widzi źródło finansowania i dozwolone skutki. Może uznać spór ze zwrotem wejścia lub odróbki, przyznać nową odróbkę albo odrzucić zgłoszenie. Rodzaj źródła, ważność i wcześniejsze rozliczenie określają dostępność opcji. Uzasadnienie, autor i wynik pozostają w historii. Zamknięty spór jest rozstrzygany jeden raz.
 
-## 7. Podopieczny i dane treningowe
+## Praca z podopiecznym
 
-Trener otwiera **Treningi → Podopieczni**. Lista ma kompaktowy skrót pakietu i najbliższego terminu, a karta osoby rozdziela pakiet, historię, kartę treningową i profil. Grafik całego tygodnia pozostaje w głównym Grafiku trenera.
+**Treningi → Podopieczni** pokazują kompaktowy skrót pakietu i najbliższy termin. Karta osoby rozdziela **Pakiet, Historię, Kartę i Profil**. Grafik całego tygodnia, obejmujący wszystkich podopiecznych, pozostaje w głównym Grafiku.
 
-Cele i doświadczenie w karcie są współdzielone przez aktualnych trenerów uczestnika. Edycja ma wersję. Gdy inny trener zapisze zmianę wcześniej, aplikacja pokazuje nowszy zapis i umożliwia świadome ponowienie własnej edycji.
+Cele i doświadczenie w karcie są współdzielone przez aktualnych trenerów uczestnika. Wersja zapisu chroni równoległą edycję: po konflikcie aplikacja pokazuje nowsze dane i pozwala ponowić własne zmiany.
 
-Dane zdrowotne mają dodatkową kontrolę: wymagane są uprawnienie i zgoda dotycząca relacji tego trenera z uczestnikiem. Ograniczenia zdrowotne są dodawane i archiwizowane; archiwizacja zachowuje autora oraz czas, zamiast usuwać ślad wcześniejszego ograniczenia. Brak danych, brak zgody i brak uprawnienia to różne stany.
+Sekcja zdrowotna wymaga dodatkowego uprawnienia oraz zgody zapisanej na relacji konkretnego trenera z uczestnikiem. Ograniczenia zdrowotne można dodawać i archiwizować. Archiwizacja zachowuje autora oraz czas, dzięki czemu wcześniejsze informacje pozostają w historii.
 
-## 8. Stałe grupy
+## Stałe grupy
 
-Administrator tworzy grupę, dodaje członków i wiąże serie zajęć. Członkostwo opisuje przynależność do grupy, a rezerwacja dotyczy konkretnego terminu.
+Administrator tworzy grupę, dodaje członków i wiąże serie zajęć. Członkostwo określa skład, a rezerwacje zapisują udział w poszczególnych terminach.
 
-Automatyzacja próbuje zapisywać członków na terminy w horyzoncie ustawionym dla grupy albo studia (domyślnie cztery tygodnie). Weryfikuje uprawnienia uczestnika i warunki każdej rezerwacji. Brak odpowiedniego karnetu, dokumentu lub miejsca wymaga widocznego wyniku próby i reakcji studia; nie jest podstawą do cichego przyznania darmowego wejścia.
+Automatyzacja próbuje zapisywać członków w horyzoncie grupy lub studia, domyślnie czterech tygodni. Sprawdza karnet, dokumenty, wiek oraz miejsce. Wyniki prób pozwalają administratorowi uzupełnić brakujące warunki i ponowić obsługę.
 
-W aplikacji trenera zakładka **Grupy** nadal jest miejscem przyszłej funkcji. Działający panel administracyjny grup nie oznacza wdrożenia tego widoku mobilnego.
+Grupami stałymi zarządza panel administracyjny. Mobilna zakładka Grupy trenera jest oznaczona „wkrótce”.
 
-## 9. Urlop i zastępstwa
+## Urlop i zbiorcze zastępstwa
 
-1. Trener podaje okres i powód nieobecności, ogląda pokrywające się zajęcia grupowe i personalne, wybiera terminy do szukania zastępstwa. Dostępne są zaznaczenie i odznaczenie wszystkich.
-2. Wniosek czeka na decyzję studia. Wybrane oferty powstają po zatwierdzeniu nieobecności; wcześniej utworzone, niezależne zgłoszenia pozostają osobnymi zgłoszeniami.
-3. Inny uprawniony trener widzi ofertę w **Treningi → Zastępstwa** i może się zgłosić. Własny wniosek nie powinien występować jako dostępne zadanie do przejęcia.
-4. Zależnie od ustawienia studia zgłoszenie wymaga akceptacji. Administrator może zbiorczo zatwierdzić kandydatów albo przypisać jednego zastępcę do wybranych terminów; konflikt i dostępność są oceniane dla każdego terminu.
-5. Dopiero rzeczywiste przypisanie zmienia kadrę wydarzenia. Rezerwacje uczestników i ich wejścia nie zmieniają się od samej zmiany prowadzącego.
+1. Trener podaje okres i powód nieobecności oraz wybiera z listy zajęcia grupowe i personalne do szukania zastępstwa. Może zaznaczyć lub odznaczyć wszystkie.
+2. Wniosek trafia do decyzji studia. Zatwierdzenie tworzy oferty dla wybranych terminów. Niezależne, wcześniejsze zgłoszenia pozostają osobnymi rekordami.
+3. Inny uprawniony trener otwiera **Treningi → Zastępstwa** i zgłasza gotowość. Dostępne oferty pomijają własne zgłoszenia do zastąpienia.
+4. Zgodnie z ustawieniem studia kandydatura jest przyjmowana bezpośrednio lub czeka na akceptację. Administrator może zbiorczo zatwierdzić kandydatów albo przypisać jednego zastępcę do wybranych terminów.
+5. Każdy termin przechodzi własną kontrolę dostępności i konfliktów. Skuteczne przypisanie zmienia kadrę wydarzenia, zachowując rezerwacje i wejścia uczestników.
 
-**Odznaczone zajęcia i konsultacje są do ręcznej decyzji administratora.** Nieobecność nie odwołuje ich automatycznie. Wycofanie nieobecności zamyka powiązane otwarte oferty, ale nie odwraca już przyjętych zastępstw w grafiku.
+Odznaczone zajęcia, konsultacje i warsztaty pozostają do ręcznej decyzji administratora. Wycofanie nieobecności zamyka powiązane otwarte oferty, a przyjęte już zastępstwa pozostają w grafiku.
 
-## 10. Dokumenty i komunikacja
+## Dokumenty i komunikacja
 
-Dokument ma wersję obowiązującą, wymagania dla usług i stan akceptacji uczestnika. Publikacja nowszej wymaganej wersji może powodować konieczność ponownej akceptacji. Klient czyta ją w Profilu i akceptuje dla siebie albo dziecka, dla którego ma prawo działać. Brak wymaganej zgody może zablokować zapis. Opcjonalne zgody możliwe do cofnięcia mają osobny przebieg.
+Dokument ma obowiązującą wersję i wymagania dla usług. Klient czyta go w **Profilu** oraz akceptuje dla siebie lub dziecka. Wymagana nowa wersja może wymagać ponownej akceptacji przed zapisem. Opcjonalne zgody możliwe do cofnięcia mają osobny przebieg. Publikowanie wersji z panelu administratora jest w zakresie rozwoju.
 
-W aktualnym panelu nie ma interfejsu administracyjnego publikowania wersji dokumentów. Istnienie tabel, danych seed i operacji akceptacji po stronie klienta nie oznacza gotowej konsoli zarządzania dokumentami.
+Rozmowy i pliki są dostępne ich uprawnionym uczestnikom. Powiadomienia używają kanałów push i skrzynki aplikacji, z preferencjami konta i roli. [Komunikacja](Notifications) opisuje dostarczanie, ustawienia kanałów i historię wysyłek.
 
-Rozmowy i pliki są dostępne wyłącznie ich uprawnionym uczestnikom. Powiadomienia korzystają z odrębnych kanałów push i skrzynki aplikacji, z preferencjami przypisanymi do konta oraz roli. Nie każde zdarzenie musi być widoczne w obu kanałach, jeśli użytkownik wyłączył jeden z nich. Szczegóły dostarczania i załączników: [Powiadomienia i komunikacja](Notifications).
+## Właściwa historia do zadania
 
-## 11. Którą historię otworzyć
-
-| Pytanie | Właściwa historia |
+| Potrzebna informacja | Miejsce |
 | --- | --- |
-| Kiedy uczestnik miał zajęcia i czy był obecny? | Historia treningów, zakładka Zajęcia; porządek według terminu zajęć. |
-| Skąd zmieniło się saldo i jakie wejście zarezerwowano? | Historia wejść; porządek według operacji. Miesięczna historia pomija przyszłe rezerwacje; arkusz konkretnego karnetu obejmuje także zarezerwowane wejścia. Rezerwacja nie jest dowodem obecności. |
-| Kto zmienił godzinę, salę, status lub prowadzącego konkretnego terminu? | Historia zmian w szczegółach wydarzenia panelu administratora. |
-| Kto nadał rolę albo zawiesił konto? | Historia konta i globalna Historia kont. |
-| Co próbowano wysłać i jaki był wynik dostarczenia? | Historia wysyłek w Komunikacji. |
-| Na jakiej podstawie ustalono kwotę i jakie wypłaty zapisano? | Zapisane godziny, Historia zmian i Wypłaty konkretnego rozliczenia. |
+| Terminy i obecność uczestnika | Historia treningów, zakładka Zajęcia; kolejność według terminu. |
+| Operacje na saldzie i rezerwacje wejść | Historia wejść; kolejność operacji. Widok miesięczny pomija przyszłe rezerwacje, a arkusz konkretnego karnetu obejmuje też przyszłe wykorzystanie. |
+| Zmiana godziny, sali, statusu lub kadry terminu | Historia zmian w szczegółach wydarzenia panelu administratora. |
+| Zmiana statusu konta, roli lub uprawnienia | Historia konta albo globalna Historia kont. |
+| Próby dostawy komunikatów | Historia wysyłek w Komunikacji. |
+| Podstawa uzgodnionej kwoty i wypłaty | Zapisane godziny, Historia zmian i Wypłaty konkretnego rozliczenia. |
 
-## 12. Scenariusze do odbioru funkcjonalnego
+## Sprawdzanie przepływów
 
-Poniższa lista jest instrukcją odbioru, nie deklaracją wykonania tych testów w produkcji:
-
-| Scenariusz | Oczekiwany wynik |
+| Zadanie | Oczekiwany rezultat |
 | --- | --- |
-| Rodzic kupuje karnet i zapisuje dziecko | Karnet oraz rezerwacja należą do dziecka; konto rodzica jest wykonawcą operacji. |
-| Dwie osoby próbują zająć ostatnie miejsce | Serwer dopuszcza najwyżej dozwoloną pojemność; druga osoba otrzymuje bieżący stan lub kolejkę. |
-| Klient traci możliwość zapisu, czekając w kolejce | Widzi powód pominięcia; nie otrzymuje nieuprawnionej rezerwacji. |
-| Warunki odwołania zmieniają się między podglądem i zatwierdzeniem | Operacja wymaga ponownego potwierdzenia aktualnej konsekwencji. |
-| Klient zgłasza spór personalny po upływie okna | Backend odrzuca spór, niezależnie od pozostawionego otwartego ekranu. |
-| Trener odznacza zajęcia przy urlopie | Studio widzi ręczną decyzję do wykonania; termin nie znika sam z grafiku. |
-| Administrator zmienia grafik po zapisaniu rozliczenia | Raport bieżący może się zmienić, ale zapisane rozliczenie dopiero po jawnej korekcie i odświeżeniu godzin. |
+| Rodzic kupuje karnet i zapisuje dziecko | Karnet i rezerwacja należą do dziecka; konto rodzica pozostaje wykonawcą. |
+| Dwie osoby próbują zająć ostatnie miejsce | Zapis respektuje pojemność; druga osoba otrzymuje bieżący stan lub możliwość kolejki. |
+| Oczekująca osoba traci możliwość zapisu | Przydział uwzględnia zmianę, a widok podaje przyczynę pominięcia. |
+| Konsekwencja odwołania zmienia się po podglądzie | Ekran wymaga potwierdzenia nowych warunków. |
+| Klient zgłasza spór po oknie czasu | Serwer odrzuca nowe zgłoszenie. |
+| Trener odznacza zajęcia przy urlopie | Studio widzi termin do ręcznej decyzji. |
+| Trener potwierdza zakończony termin po zapisaniu rozliczenia | Raport bieżący uwzględnia potwierdzenie, a zapisane rozliczenie zachowuje podstawę do jawnej korekty. |
+
+Praktyczne kroki i dane: [Scenariusze demonstracyjne](Demonstration).
 
 ## Źródła reguł
 

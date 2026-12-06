@@ -1,12 +1,12 @@
 # Bezpieczeństwo i kontrola dostępu
 
-Ta strona opisuje zastosowane mechanizmy i ich granice. Nie jest certyfikatem zgodności prawnej ani wynikiem niezależnego audytu bezpieczeństwa.
+Kontrola dostępu łączy uwierzytelnienie Firebase, bieżące uprawnienia konta i relację użytkownika z zasobem. Backend podejmuje decyzję przy każdym żądaniu; role widoczne w interfejsie służą wyborowi funkcji, a nie zastępują autoryzacji.
 
 ## Tożsamość a konto w studiu
 
-Firebase Authentication obsługuje dane logowania i ID token. PostgreSQL przechowuje konto aplikacyjne, status, role, uprawnienia i relacje domenowe. Powiązanie odbywa się przez `identity_link` z dostawcą `FIREBASE` i zewnętrznym UID, a nie przez samo porównanie adresów e-mail.
+Firebase Authentication obsługuje dane logowania i ID token. PostgreSQL przechowuje konto aplikacyjne, status, role, uprawnienia i relacje domenowe. `identity_link` wiąże zewnętrzny UID dostawcy `FIREBASE` z identyfikatorem konta. E-mail jest daną kontaktową i identyfikatorem logowania, ale samo dopasowanie adresu nie przyznaje dostępu do konta studia.
 
-To ważne przy seedzie i uruchomieniu od zera: wpis konta w PostgreSQL nie tworzy automatycznie użytkownika Firebase. Użytkownik Firebase bez powiązanego konta również nie otrzymuje dostępu do danych studia.
+Uruchomienie konta testowego wymaga użytkownika w Firebase i odpowiadającego mu powiązania w PostgreSQL. Seed danych domenowych nie tworzy automatycznie tożsamości Firebase. Tożsamość bez lokalnego konta pozostaje bez dostępu do danych studia.
 
 ```mermaid
 sequenceDiagram
@@ -26,7 +26,7 @@ sequenceDiagram
     B-->>C: DTO albo Problem Details
 ```
 
-Stan i role nie są kopiowane na stałe z tokenu. Konwerter odczytuje je z bazy przy uwierzytelnianiu żądania. Konto `ACTIVE` dostaje `ACCOUNT_ACTIVE`, `ROLE_<code>` oraz kody efektywnych uprawnień. Pozostałe konta nie dostają tych authorities.
+Token potwierdza tożsamość, a konwerter odczytuje bieżący status i role z bazy przy uwierzytelnianiu żądania. Konto `ACTIVE` otrzymuje `ACCOUNT_ACTIVE`, `ROLE_<code>` oraz kody efektywnych uprawnień. Konta o innych statusach pozostają bez tych authorities.
 
 ## Role, uprawnienia i relacje
 
@@ -38,15 +38,15 @@ Stan i role nie są kopiowane na stałe z tokenu. Konwerter odczytuje je z bazy 
 | Uprawnienie | Czy ma dodatkową kompetencję, np. zarządzanie całym grafikiem. |
 | Relacja do zasobu | Czy ten profil jest własny, objęty aktywną opieką, przypisaniem trenera albo zakresem administracji. |
 
-Uprawnienia nie są identyczne z rolami. Dla konta nieadministracyjnego efektywny zbiór to uprawnienia ról oraz nadania `GRANT`, pomniejszone o `REVOKE`. W obecnym `AccountLookup` rola `ADMIN` otrzymuje wszystkie uprawnienia słownika. Nadanie uprawnienia nie omija osobnego wymogu `hasRole('ADMIN')` na endpointach administracyjnych.
+Rola grupuje kompetencje, a uprawnienie określa konkretną operację. Dla konta nieadministracyjnego efektywny zbiór obejmuje uprawnienia ról i nadania `GRANT`, pomniejszone o `REVOKE`. `AccountLookup` przyznaje roli `ADMIN` wszystkie uprawnienia słownika. Endpointy z warunkiem `hasRole('ADMIN')` wymagają także tej roli, niezależnie od indywidualnie nadanych uprawnień.
 
-Słownik obejmuje m.in. `CUSTOMER_ACCOUNT_CREATE`, `SCHEDULE_MANAGE_ALL`, `SCHEDULE_EDIT_OWN`, `AVAILABILITY_EDIT_OWN`, `CUSTOMER_HEALTH_READ`, `PASS_ADJUST` i `ATTENDANCE_CORRECT`. Obecność nazwy w słowniku nie dowodzi osobnego działającego ekranu - np. `ACCOUNT_APPROVE` pozostaje częścią modelu, mimo że nie ma pełnego samodzielnego onboardingu z rejestracji klienta.
+Słownik obejmuje m.in. `CUSTOMER_ACCOUNT_CREATE`, `SCHEDULE_MANAGE_ALL`, `SCHEDULE_EDIT_OWN`, `AVAILABILITY_EDIT_OWN`, `CUSTOMER_HEALTH_READ`, `PASS_ADJUST` i `ATTENDANCE_CORRECT`. Zawiera też `ACCOUNT_APPROVE`, przygotowane pod rozwój obsługi kont. Pełny proces samodzielnej rejestracji klienta nie jest udostępniony; konta uruchamia się przez zaproszenia i funkcje administracyjne.
 
 Zmiany ról i wyjątków należą do administratora. Backend chroni ostatniego aktywnego administratora przed odebraniem roli; administracyjne operacje mają też ograniczenia dotyczące własnego konta.
 
 ## Opiekun i podopieczny
 
-Konto, profil uczestnika i profil kadry mają różne identyfikatory. Opiekun działa we własnej sesji w imieniu uprawnionego dziecka. Serwer ustala aktora z tokenu i sprawdza relację opieki - wybór awatara w aplikacji nie jest pełnomocnictwem sam w sobie.
+Konto, profil uczestnika i profil kadry mają różne identyfikatory. Opiekun działa we własnej sesji w imieniu dziecka objętego relacją opieki. Wybór awatara wskazuje profil operacji, a serwer ustala aktora z tokenu i sprawdza jego dostęp do wybranej osoby.
 
 Trener ma dostęp do przypisanych, aktywnych uczestników w zakresie konkretnej funkcji. Karta i notatki zdrowotne wymagają dodatkowych warunków. Brak dostępu do podopiecznego może być przedstawiony jako `404`, aby nie ujawniać istnienia niedostępnego rekordu.
 
@@ -58,41 +58,41 @@ Dostęp do notatek zdrowotnych wymaga równocześnie:
 2. uprawnienia `CUSTOMER_HEALTH_READ`;
 3. zgody na udostępnienie danych danemu trenerowi (`can_view_health` na jego przypisaniu).
 
-Sama zgoda udzielona innemu trenerowi nie otwiera danych całej kadrze. Zdarzenia audytowe zmian notatek nie powinny kopiować surowej treści zdrowotnej. Notatki mogą być archiwizowane; nie należy opisywać tego jako fizycznego usunięcia wszystkich danych.
+Udostępnienie jest zapisane na konkretnym przypisaniu klient-trener. Audyt dodania i archiwizacji notatki zapisuje autora, rodzaj operacji i identyfikator, bez kopiowania jej treści. Archiwizacja zachowuje notatkę jako historię, zamiast fizycznie usuwać dane. Obsługa nadawania i cofania `can_view_health` nie jest jeszcze dostępna jako kompletny przepływ ustawień klienta.
 
-Dokumenty są wersjonowane. Akceptacja dotyczy konkretnej wersji, a opcjonalną zgodę można cofnąć zgodnie z kontraktem. Zgody marketingowe oraz ustawienia powiadomień to odrębne mechanizmy: wyłączenie push nie jest cofnięciem marketingowej zgody dokumentowej, a zgoda marketingowa nie daje dostępu do danych zdrowotnych.
+Dokumenty są wersjonowane. Akceptacja dotyczy konkretnej wersji, a opcjonalną zgodę można cofnąć zgodnie z kontraktem. Zgoda marketingowa określa dopuszczalność komunikacji marketingowej, preferencje powiadomień wybierają kanały i typy komunikatów, a `can_view_health` reguluje dostęp do danych zdrowotnych. Każdy z tych mechanizmów jest sprawdzany osobno.
 
 ## Zaproszenia i zarządzanie hasłem
 
-Zaproszenie zawiera sekret pozwalający wyświetlić i przyjąć dane zaproszenie bez sesji Firebase. Ma termin ważności i stan wykorzystania. Nie należy przekazywać linku przypadkowym osobom ani umieszczać prawdziwego tokenu w zgłoszeniu błędu.
+Zaproszenie zawiera sekret umożliwiający wyświetlenie i przyjęcie zaproszenia bez sesji Firebase. Baza przechowuje jego hash, termin ważności i stan wykorzystania. Link jest poświadczeniem dostępu do tej operacji: przekazuje się go wyłącznie odbiorcy i usuwa z publicznych zgłoszeń oraz zrzutów ekranu.
 
-Przyjęcie tworzy tożsamość Firebase i aktywuje konto. Odpowiedź zwraca e-mail, po czym klient loguje się przez Firebase. Reset i zmiana hasła również należą do Firebase, a nie do fikcyjnego backendowego `/auth/password-reset`.
+Przyjęcie tworzy tożsamość Firebase i aktywuje konto. Odpowiedź zwraca e-mail, po czym klient loguje się przez Firebase. Reset i zmiana hasła korzystają z mechanizmów Firebase Authentication.
 
 Administrator utworzony przez `POST /api/v1/admin-accounts` dostaje wygenerowane hasło zwracane tylko w odpowiedzi. Utworzenie nie przejmuje istniejącej tożsamości Firebase o tym samym e-mailu. Hasło przekazuje się odbiorcy poza publiczną dokumentacją.
 
-E-mail zaproszenia jest wysyłany synchronicznie w transakcji: `EMAIL_NOT_SENT` cofa zapis zaproszenia. To wyjątek od asynchronicznych powiadomień biznesowych po commicie. Nie należy zakładać, że wycofanie transakcji PostgreSQL automatycznie wycofa każdą operację wykonaną wcześniej w zewnętrznym systemie Firebase/Brevo.
+E-mail zaproszenia jest wysyłany synchronicznie w transakcji: `EMAIL_NOT_SENT` cofa zapis zaproszenia. Pozostałe powiadomienia biznesowe zwykle korzystają z obsługi po zatwierdzeniu. Firebase i Brevo są systemami zewnętrznymi; rollback PostgreSQL obejmuje lokalne dane, a wykonane wywołania zewnętrzne wymagają osobnego sprawdzenia przy obsłudze błędu.
 
 ## Pliki i rozmowy
 
-Backend autoryzuje dostęp do wiadomości przed zwróceniem załącznika. Prywatny bucket GCS nie jest publicznym repozytorium zdjęć; nie ma mechanizmu udostępniania załączników przez publiczny signed URL.
+Backend autoryzuje dostęp do wiadomości przed zwróceniem załącznika i sam odczytuje jego treść z prywatnego GCS lub lokalnego storage. Załączniki są pobierane przez chroniony endpoint, bez publicznych signed URL.
 
-Pliki przechodzą kontrolę rozmiaru i rozpoznawanie zawartości. Dla obsługiwanych zdjęć usuwane są techniczne lokalizacje GPS z EXIF/XMP, a miniatury nie zawierają metadanych. To nie jest gwarancja anonimizacji dowolnego dokumentu: treść wpisana przez człowieka, twarz, adres widoczny na zdjęciu lub dane w PDF nadal mogą identyfikować osobę.
+Pliki przechodzą kontrolę rozmiaru i rozpoznawanie zawartości. Dla obsługiwanych zdjęć usuwane są techniczne lokalizacje GPS z EXIF/XMP, a miniatury nie zawierają metadanych. Ta obróbka dotyczy metadanych: twarze, adresy i treść zdjęć lub dokumentów pozostają widoczne i mogą identyfikować osobę.
 
 Dostęp do wiadomości uwzględnia m.in. usunięcie i okres uczestnictwa w rozmowie. Odpowiedź może być buforowana prywatnie; cofnięcie dostępu po stronie serwera nie usuwa automatycznie kopii wcześniej pobranej przez uprawnioną osobę. Usunięcie wiadomości uruchamia usuwanie plików po commicie; kopie zapasowe bazy nie stanowią kopii zawartości bucketu.
 
 ## Rozdzielenie użytkowników i zadań infrastruktury
 
-`/internal/**` ma osobny łańcuch zabezpieczeń. Wymaga tokenu Google z wystawcą `https://accounts.google.com`, oczekiwanym audience oraz zweryfikowanym e-mailem konkretnego konta Scheduler. Token użytkownika Firebase nie jest zamiennikiem. Bez konfiguracji `JOBS_OIDC_AUDIENCE` i `JOBS_OIDC_SERVICE_ACCOUNT` żądania są odrzucane.
+`/internal/**` ma osobny łańcuch zabezpieczeń. Wymaga tokenu Google z wystawcą `https://accounts.google.com`, oczekiwanym audience oraz zweryfikowanym e-mailem konkretnego konta Scheduler. Uwierzytelnienie zadań jest oddzielone od tokenów użytkowników Firebase. Bez konfiguracji `JOBS_OIDC_AUDIENCE` i `JOBS_OIDC_SERVICE_ACCOUNT` żądania są odrzucane.
 
-W chmurze konto backendu otrzymuje uprawnienia do potrzebnych sekretów, bazy i prywatnego bucketu. Szczegóły faktycznych ról IAM i prywatnego połączenia z Cloud SQL zawiera [Infrastructure](Infrastructure).
+W chmurze konto backendu otrzymuje uprawnienia do potrzebnych sekretów, bazy i prywatnego bucketu. Role IAM i połączenie z Cloud SQL opisuje [Infrastruktura](Infrastructure).
 
 ## Obsługa błędów i ograniczenia
 
 - Błędy mają stabilne kody; nieoczekiwane odpowiedzi 5xx nie zwracają surowego wyjątku.
-- CSRF jest wyłączone dla bezstanowego API z tokenem Bearer. Nie oznacza to zgody na przejście na sesję cookie bez ponownej analizy CSRF.
-- OpenAPI i Swagger są obecnie dostępne publicznie, także dla stage. Ewentualna polityka ich ekspozycji produkcyjnej nie jest zaimplementowaną gwarancją.
-- Nie ma w tej dokumentacji dowodu przeprowadzenia testu penetracyjnego, kompletnej retencji/usuwania wszystkich danych osobowych ani formalnej zgodności z RODO.
-- Bezpieczeństwo klientów, Firebase Rules/ustawienia projektu, dostęp do sekretów i kopii zapasowych należy oceniać razem. Poprawny test kontrolera nie zastępuje przeglądu konfiguracji środowiska.
+- CSRF jest wyłączone dla bezstanowego API z tokenem Bearer. Wprowadzenie uwierzytelniania opartego na cookie wymaga ponownego określenia ochrony CSRF.
+- OpenAPI i Swagger są dostępne publicznie, także w konfiguracji stage. Zamknięcie ich dostępu wymaga zmiany reguł bezpieczeństwa i konfiguracji środowiska.
+- Archiwizacja rekordów biznesowych zachowuje historię. Aplikacja nie ma kompletnego automatycznego procesu retencji i usuwania danych osobowych ze wszystkich powiązanych zasobów oraz kopii zapasowych.
+- Przegląd bezpieczeństwa obejmuje wspólnie klientów, ustawienia projektu Firebase, IAM, sekrety, prywatny storage i kopie zapasowe. Testy autoryzacji aplikacji są jedną z części tej kontroli.
 
 ## Źródła
 

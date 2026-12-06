@@ -1,49 +1,53 @@
-**[StudioForYou - dokumentacja](Home)**
+**[StudioForYou](Home)**
 
-**Cel i odbiór projektu**
+**Projekt**
 
-- [Cel i wymagania](Project-scope)
-- [Macierz wymagań](Requirements-traceability)
-- [Układ dokumentacji ZPI](ZPI-documentation-guide)
-- [Słownik pojęć](Glossary)
-- [Demonstracja produktu](Demonstration)
-- [Ograniczenia i rozwój](Limitations-and-roadmap)
+- [Cel, zakres i wymagania](Project-scope)
+- [Model domeny](Domain-model-and-modules)
+- [Architektura](Architecture)
+- [Decyzje projektowe](ADR-Decisions)
 
-**Jak działa aplikacja**
+**Działanie aplikacji**
 
-- [Przepływy użytkowników](Business-workflows)
+- [Typowe zadania użytkowników](Business-workflows)
 - [Aplikacja mobilna](Mobile-application)
 - [Panel administratora](Admin-application)
 - [Raporty i rozliczenia](Reporting-and-settlements)
 - [Powiadomienia](Notifications)
 
-**Projekt techniczny**
+**Uruchomienie i jakość**
 
-- [Architektura](Architecture)
-- [Decyzje architektoniczne](ADR-Decisions)
+- [Uruchomienie lokalne](Local-development)
+- [Testy i jakość](Testing-and-quality)
+- [Scenariusze demonstracyjne](Demonstration)
+- [Infrastruktura](Infrastructure)
+- [CI/CD](CI-CD-process)
+- [Diagnostyka i utrzymanie](Operations)
+- [Ograniczenia i rozwój](Limitations-and-roadmap)
+
+<details>
+<summary><strong>Projekt techniczny</strong></summary>
+
 - [Moduły backendu](Backend-modules)
-- [Model domeny](Domain-model-and-modules)
 - [Model bazy danych](Database-model)
 - [Kontrakty modułów](Module-contracts)
 - [Procesy modułów](Module-workflows)
 - [Konwencje API](API-Convention)
+- [Bezpieczeństwo](Security)
+- [Migracje i dane testowe](Database-instructions)
+
+</details>
+
+<details>
+<summary><strong>Materiały uzupełniające</strong></summary>
+
+- [Katalog historyjek](Requirements-traceability)
 - [Katalog operacji API](API-catalogue)
 - [Kody błędów](API-Error-codes)
-- [Bezpieczeństwo](Security)
-
-**Uruchomienie i utrzymanie**
-
-- [Uruchomienie lokalne](Local-development)
-- [Baza, migracje i seed](Database-instructions)
-- [Infrastruktura](Infrastructure)
-- [CI/CD](CI-CD-process)
-- [Testy i jakość](Testing-and-quality)
-- [Diagnostyka i operacje](Operations)
+- [Słownik pojęć](Glossary)
+- [Materiały i bibliografia](Bibliography)
 - [Aktualizacja dokumentacji](Documentation-maintenance)
 
-**Współpraca**
+</details>
 
-- [Wspólny kontekst](Shared-context)
-- [Przewodnik kontekstu AI](AI-context)
-- [Kod źródłowy](https://github.com/studioforyou/zpi-studio)
-- [Backlog](https://github.com/studioforyou/zpi-studio/issues)
+[Repozytorium](https://github.com/studioforyou/zpi-studio) · [Zadania](https://github.com/studioforyou/zpi-studio/issues)
