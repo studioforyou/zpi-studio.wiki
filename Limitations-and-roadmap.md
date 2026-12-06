@@ -10,7 +10,7 @@
 | Wynagrodzenia | Godziny z grafiku, uzgodniona ręcznie kwota, rewizje i rejestr wypłat. | Brak automatycznych stawek/podatków, przelewów i księgowości. |
 | Pracownicy | Raport opiera się na osobach z rolą trenera lub historycznym przydziałem do terminu. | Etykieta „Pracownik” nie oznacza ogólnego systemu czasu pracy recepcji czy administracji. |
 | Wiele studiów | Brak działającego panelu administratora wielu studiów i pełnego modelu izolacji SaaS. | #65, #66 i #305 pozostają osobnym zakresem. |
-| Ustawienia studia | Odczyt konfiguracji i wyspecjalizowane reguły w działających obszarach. | Brak kompletnego administracyjnego edytora wszystkich ustawień — #304. |
+| Ustawienia studia | Odczyt konfiguracji i wyspecjalizowane reguły w działających obszarach. | Brak kompletnego administracyjnego edytora wszystkich ustawień - #304. |
 | Grupy trenera w mobile | Zakładka grup jest placeholderem. | Pełne zarządzanie stałymi grupami jest dostępne w panelu, a nie w każdym mobilnym widoku grup. |
 | Dokumenty | Wersjonowana treść, akceptacja i cofnięcie opcjonalnych zgód. | Brak pełnego administracyjnego panelu publikacji dokumentów; definicje pochodzą z dostępnych danych/seedów. |
 | Personalny trening | Potwierdzenie trenera i okno niezgodności. | Pierwotny pomysł wymagający osobnego potwierdzenia klienta oraz reguły „6 godzin” nie jest opisem tej implementacji. |

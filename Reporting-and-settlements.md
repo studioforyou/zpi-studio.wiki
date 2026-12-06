@@ -39,7 +39,7 @@ Blokada sali/czasu (`BLOCK`), niedokończony termin, odwołane zajęcia oraz kon
 | --- | --- |
 | Liczony jest pełny czas `endsAt − startsAt` w sekundach. | Brak zaokrąglania każdego terminu do kwadransów; obsługiwane są także sekundy. |
 | Dzień wynika z daty rozpoczęcia w strefie studia. | Termin przechodzący przez północ jest w całości przypisany do dnia rozpoczęcia, bez dzielenia na miesiące/dni. |
-| Daty od–do są włączne. | Backend zamienia je na półotwarty zakres od początku pierwszego dnia do początku dnia po ostatnim, z uwzględnieniem strefy. |
+| Daty od-do są włączne. | Backend zamienia je na półotwarty zakres od początku pierwszego dnia do początku dnia po ostatnim, z uwzględnieniem strefy. |
 | Zmiana czasu jest liczona jako rzeczywisty upływ sekund. | Godzina „na zegarze ściennym” podczas DST nie musi odpowiadać 3600 sekundom. |
 | Prowadzący i asystent dostają pełen czas swojego przypisania. | Dwie osoby prowadzące ten sam godzinny termin dają dwie osobogodziny, ale nadal jeden odrębny termin w sumie liczby wydarzeń. |
 | Sale agregowane są osobno. | Dwie sale przypisane do wydarzenia nie podwajają czasu tej samej osoby. |
@@ -66,7 +66,7 @@ W jednym dniu Anna prowadzi 60 minut zajęć z Markiem jako asystentem, a potem 
 Otwórz **Statystyki → Godziny instruktorów** (`/statistics?tab=hours`).
 
 - Domyślnie wybierany jest bieżący miesiąc według daty studia; strzałki i wybór miesiąca pozwalają przejść do innych miesięcy.
-- **Własny okres** przyjmuje daty od–do. Limit to 731 dni włącznie; odwrócone i niekompletne zakresy są odrzucane.
+- **Własny okres** przyjmuje daty od-do. Limit to 731 dni włącznie; odwrócone i niekompletne zakresy są odrzucane.
 - Można wybrać jednego instruktora, rodzaj wydarzenia i „tylko potwierdzone”.
 - Wynik rozdziela prowadzenie, asystę i czas bez potwierdzenia. Kliknięcie osoby otwiera listę konkretnych terminów.
 - Parametry `hoursMonth`, `hoursRange`, `hoursFrom`, `hoursTo`, `hoursKind`, `hoursStaff`, `hoursConfirmed` są w adresie widoku. Stare linki z własnym okresem pozostają rozpoznawane.

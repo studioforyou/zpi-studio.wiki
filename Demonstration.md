@@ -27,7 +27,7 @@ Nie odświeżaj dat demonstracji przez przypadkowe usuwanie historii Flyway lub 
 
 To przykładowe fikcyjne adresy z danych projektu. Istnienie w seedzie nie jest dowodem utworzenia użytkownika Firebase w dowolnym środowisku. Dokładne przypadki opisują [seed README](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/resources/db/seed/README.md) i [instrukcja bazy](Database-instructions).
 
-## Scenariusz 1 — klient i dziecko zapisują się na zajęcia
+## Scenariusz 1 - klient i dziecko zapisują się na zajęcia
 
 **Cel:** pokazać rozdzielenie konta, osoby i uprawnienia.
 
@@ -40,7 +40,7 @@ To przykładowe fikcyjne adresy z danych projektu. Istnienie w seedzie nie jest 
 
 Jeżeli seed nie daje dziecku uprawnienia do wybranego terminu, pokaż powód odmowy albo administrator przypisuje właściwy produkt zgodną operacją. Nie obchodź reguły zmianą ID w bazie.
 
-## Scenariusz 2 — odwołanie i lista rezerwowa
+## Scenariusz 2 - odwołanie i lista rezerwowa
 
 **Cel:** pokazać, że stan udziału i konsekwencja dla wejścia są powiązane.
 
@@ -53,7 +53,7 @@ Jeżeli seed nie daje dziecku uprawnienia do wybranego terminu, pokaż powód od
 
 Odróbka nie musi powstać dla każdego karnetu lub każdego odwołania. Weryfikuj konkretną politykę, a nie pierwotny pomysł biznesowy.
 
-## Scenariusz 3 — trening personalny i niezgodność
+## Scenariusz 3 - trening personalny i niezgodność
 
 **Cel:** przejść od pracy trenera do decyzji administratora.
 
@@ -66,7 +66,7 @@ Odróbka nie musi powstać dla każdego karnetu lub każdego odwołania. Weryfik
 
 Nie oczekuj osobnego wymaganego przycisku „potwierdź obecność” klienta ani odliczania pierwotnie proponowanych sześciu godzin. [Dokładny proces](Module-workflows).
 
-## Scenariusz 4 — urlop i zastępstwa
+## Scenariusz 4 - urlop i zastępstwa
 
 **Cel:** pokazać obsługę wielu terminów bez otwierania każdego osobno.
 
@@ -77,7 +77,7 @@ Nie oczekuj osobnego wymaganego przycisku „potwierdź obecność” klienta an
 
 **Sprawdź:** zgłaszający nie widzi własnej oferty jako możliwości przejęcia; aktualne kwalifikacje, czas i sala są weryfikowane. Po przypisaniu zmienia się faktyczna kadra wydarzenia. Odznaczone terminy oraz konsultacje i warsztaty pozostają do ręcznej decyzji; nie są automatycznie odwołane.
 
-## Scenariusz 5 — komunikacja, plik i preferencje
+## Scenariusz 5 - komunikacja, plik i preferencje
 
 **Cel:** połączyć rozmowę, dostęp do danych i kanały powiadomień.
 
@@ -88,7 +88,7 @@ Nie oczekuj osobnego wymaganego przycisku „potwierdź obecność” klienta an
 
 **Sprawdź:** widoczność wiadomości i pliku jest zgodna z uczestnictwem w rozmowie. Nowe powiadomienie trafia wybranymi kanałami. Dla LOG potwierdzaj rekord/log, nie dostawę systemową. Stara historia nie znika po zmianie preferencji.
 
-## Scenariusz 6 — historia instancji wydarzenia
+## Scenariusz 6 - historia instancji wydarzenia
 
 **Cel:** pokazać ślad rzeczywistej zmiany organizacyjnej.
 
@@ -96,15 +96,15 @@ Administrator otwiera **Grafik → termin**, zmienia dozwolone parametry, np. go
 
 Historia konkretnego terminu nie jest historią wejść użytkownika ani logiem uprawnień konta.
 
-## Scenariusz 7 — raport godzin i zapisane rozliczenie
+## Scenariusz 7 - raport godzin i zapisane rozliczenie
 
 **Cel:** rozróżnić bieżący grafik od uzgodnionego dokumentu rozliczeniowego.
 
 - W panelu **Statystyki → Godziny instruktorów** wybierz miesiąc i pracownika; obejrzyj terminy bez potwierdzenia.
 - Pokaż przeskok miesiąca i własny okres. Następnie otwórz eksport i świadomie wybierz jego osobny pełny miesiąc.
 - W **Rozliczeniach** utwórz zapis na podstawie podglądu z uzgodnioną kwotą.
-- Do porównania podstawy przygotuj zakończony, niepotwierdzony termin, który mieści się jeszcze w oknie trenera do 12 godzin po końcu — seed nie gwarantuje takiego terminu w dowolnej chwili. Zapisz rozliczenie, potem trener oznacza termin jako odbyty. Odśwież raport: status potwierdzenia się zmienia, a zapisana podstawa pozostaje taka jak przy zatwierdzeniu.
-- W korekcie rozliczenia zaznacz pobranie godzin z aktualnego grafiku i porównaj nową podstawę z poprzednią. Historycznych godzin, sal ani prowadzących nie zmienia się w tym scenariuszu — edycja tych parametrów wymaga przyszłego, zaplanowanego terminu.
+- Do porównania podstawy przygotuj zakończony, niepotwierdzony termin, który mieści się jeszcze w oknie trenera do 12 godzin po końcu - seed nie gwarantuje takiego terminu w dowolnej chwili. Zapisz rozliczenie, potem trener oznacza termin jako odbyty. Odśwież raport: status potwierdzenia się zmienia, a zapisana podstawa pozostaje taka jak przy zatwierdzeniu.
+- W korekcie rozliczenia zaznacz pobranie godzin z aktualnego grafiku i porównaj nową podstawę z poprzednią. Historycznych godzin, sal ani prowadzących nie zmienia się w tym scenariuszu - edycja tych parametrów wymaga przyszłego, zaplanowanego terminu.
 - Dodaj częściową wypłatę, sprawdź pozostałą kwotę, a błędny wpis wycofaj z powodem.
 - Otwórz PDF i CSV zapisanych rozliczeń; sprawdź sumy oraz oszczędny czarno-biały wydruk.
 

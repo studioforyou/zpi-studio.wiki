@@ -193,6 +193,6 @@ Nazwy takie jak `INVALID_CREDENTIALS`, `REFRESH_TOKEN_INVALID`, `EVENT_FULL`, `P
 
 ## Źródła
 
-- [ErrorCode — nazwa i HTTP](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/ErrorCode.java).
-- [ApiExceptionHandler — mapowanie, walidacja i maskowanie 5xx](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/ApiExceptionHandler.java).
+- [ErrorCode - nazwa i HTTP](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/ErrorCode.java).
+- [ApiExceptionHandler - mapowanie, walidacja i maskowanie 5xx](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/ApiExceptionHandler.java).
 - [FieldErrorCode](https://github.com/studioforyou/zpi-studio/blob/22b98bc47075851167b0ac62ed9c3327dd9ba4bf/backend/src/main/java/studioforyou/pl/backend/shared/api/FieldErrorCode.java).

@@ -24,16 +24,16 @@ Model i konfiguracja dotyczą jednej instancji studia. Obecność tabeli `studio
 
 | Obszar | Dostarczona możliwość | Powiązanie |
 | --- | --- | --- |
-| Konta i dostęp | Zaproszenie e-mail, aktywacja, logowanie i reset przez Firebase, role, uprawnienia, zawieszenie dostępu i historia zmian. | [#46–64 i #67](Requirements-traceability), [Security](Security) |
-| Rodzina i profile | Obsługa własnego profilu i dzieci, wybór kontekstu działania, uprawnienia opiekuna i relacje z trenerami. | #49, #51, #55–61, #116 |
-| Karnety i oferta | Produkty i warianty, przypisanie lub zakup testowy, ważność, saldo, historia wejść, korekty, przedłużenia i zawieszenia. | #69–85, [przepływy](Business-workflows) |
-| Rezerwacje grupowe | Weryfikacja uprawnień, zapis i anulowanie, lista rezerwowa z przyznaniem miejsca lub terminem potwierdzenia. | #87–94, #106, #110 |
-| Treningi personalne | Planowanie, pakiet, potwierdzenie przez trenera, odwołanie z podglądem konsekwencji, zgłoszenie niezgodności i decyzja administratora. | #76–79, #95, #98, #102, #105, #107, #113, #125 |
+| Konta i dostęp | Zaproszenie e-mail, aktywacja, logowanie i reset przez Firebase, role, uprawnienia, zawieszenie dostępu i historia zmian. | [#46-64 i #67](Requirements-traceability), [Security](Security) |
+| Rodzina i profile | Obsługa własnego profilu i dzieci, wybór kontekstu działania, uprawnienia opiekuna i relacje z trenerami. | #49, #51, #55-61, #116 |
+| Karnety i oferta | Produkty i warianty, przypisanie lub zakup testowy, ważność, saldo, historia wejść, korekty, przedłużenia i zawieszenia. | #69-85, [przepływy](Business-workflows) |
+| Rezerwacje grupowe | Weryfikacja uprawnień, zapis i anulowanie, lista rezerwowa z przyznaniem miejsca lub terminem potwierdzenia. | #87-94, #106, #110 |
+| Treningi personalne | Planowanie, pakiet, potwierdzenie przez trenera, odwołanie z podglądem konsekwencji, zgłoszenie niezgodności i decyzja administratora. | #76-79, #95, #98, #102, #105, #107, #113, #125 |
 | Stałe grupy | Administracyjne zarządzanie członkami, powiązanie z serią i automatyczne zapisy zgodnie z regułami. | #109; mobilna zakładka grup trenera pozostaje ograniczona |
-| Planowanie i kadra | Wydarzenia, serie i pojedyncze wyjątki, sale i ich współdzielenie, konsultacje bez konta gościa, dostępność i nieobecności, zastępstwa, historia terminu. | #104, #108, #111, #122–139 |
+| Planowanie i kadra | Wydarzenia, serie i pojedyncze wyjątki, sale i ich współdzielenie, konsultacje bez konta gościa, dostępność i nieobecności, zastępstwa, historia terminu. | #104, #108, #111, #122-139 |
 | Dokumenty i dane trenerskie | Przegląd i akceptacja wersji dokumentu, cofnięcie opcjonalnej zgody; karta podopiecznego i ograniczony dostęp do notatek zdrowotnych. | #50, #99; bez pełnego panelu publikacji dokumentów |
-| Komunikacja | Rozmowy, załączniki, ogłoszenia, powiadomienia i ich historia; osobne preferencje PUSH/IN_APP dla ról. | #141–161, [Notifications](Notifications) |
-| Raporty | Aktywność klientów, frekwencja i obłożenie, odwołania, sprzedaż, sale, godziny kadry i osoby nieaktywne. | #163–171 |
+| Komunikacja | Rozmowy, załączniki, ogłoszenia, powiadomienia i ich historia; osobne preferencje PUSH/IN_APP dla ról. | #141-161, [Notifications](Notifications) |
+| Raporty | Aktywność klientów, frekwencja i obłożenie, odwołania, sprzedaż, sale, godziny kadry i osoby nieaktywne. | #163-171 |
 | Rozliczenia | Zapis miesięcznej podstawy, uzgodniona kwota, jawne korekty, częściowe wypłaty i eksport. | [#301](https://github.com/studioforyou/zpi-studio/issues/301), [raporty i rozliczenia](Reporting-and-settlements) |
 
 Pełne powiązanie z historyjkami znajduje się w [macierzy wymagań](Requirements-traceability). Szczegóły reguł i wyjątków opisują [przepływy użytkowników](Business-workflows) i [procesy modułów](Module-workflows).

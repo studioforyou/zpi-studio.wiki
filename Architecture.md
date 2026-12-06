@@ -68,7 +68,7 @@ Rezerwacja łączy sprawdzenie terminu, dokumentów, uprawnienia i dostępności
 
 Historia karnetu, historia wydarzenia, audit kont i rewizje rozliczeń pełnią różne cele. Nie są jedną uniwersalną tabelą logów biznesowych. Rozliczenie zapisuje kopię podstawy, ponieważ późniejsza zmiana grafiku nie powinna samoczynnie zmieniać zatwierdzonej kwoty.
 
-Daty zdarzeń API są chwilami czasu, a konfiguracja studia określa lokalną strefę używaną do dni, raportów i cykli. Przedział dat raportu i przedział chwil grafiku nie mają identycznego formatu. Nie należy dodawać sztywno 24 godzin tam, gdzie operacja oznacza następny lokalny dzień — zwłaszcza przy zmianie czasu.
+Daty zdarzeń API są chwilami czasu, a konfiguracja studia określa lokalną strefę używaną do dni, raportów i cykli. Przedział dat raportu i przedział chwil grafiku nie mają identycznego formatu. Nie należy dodawać sztywno 24 godzin tam, gdzie operacja oznacza następny lokalny dzień - zwłaszcza przy zmianie czasu.
 
 ## Zdarzenia i praca w tle
 

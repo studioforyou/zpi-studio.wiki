@@ -4,15 +4,15 @@
 
 API jest generowane z kontrolerów i DTO przez springdoc. Na uruchomionym backendzie dostępne są:
 
-- `GET /v3/api-docs` — OpenAPI 3.1 w JSON;
-- `GET /swagger-ui.html` — interaktywny opis;
-- [katalog operacji](API-catalogue) — przegląd wersji dokumentowanej w tej Wiki.
+- `GET /v3/api-docs` - OpenAPI 3.1 w JSON;
+- `GET /swagger-ui.html` - interaktywny opis;
+- [katalog operacji](API-catalogue) - przegląd wersji dokumentowanej w tej Wiki.
 
 Z aktualnego commita wygenerowano **232 ścieżki, 286 operacji HTTP i 347 schematów**. Katalog nie jest obietnicą, że każda adnotacja opisuje wszystkie możliwe odpowiedzi. Reguły dostępu i zachowanie w błędach trzeba czytać razem z [Security](Security), [kodami błędów](API-Error-codes) i testami.
 
 Operacje biznesowe są pod `/api/v1`. Wyjątki techniczne to m.in. `/api/ping`, `/actuator/health` i `/internal/jobs/notifications/run`. Konfiguracja OpenAPI obejmuje ścieżki `/api/**`, zatem zadania wewnętrzne i health opisano osobno.
 
-## Uwierzytelnienie — rzeczywisty przepływ
+## Uwierzytelnienie - rzeczywisty przepływ
 
 Aplikacje logują użytkownika przez **Firebase Authentication SDK**. Do API przesyłają Firebase **ID token**, nie własny access token wystawiany przez Spring Boot:
 
@@ -91,7 +91,7 @@ Sam wybór profilu w UI lub znajomość UUID nie daje dostępu. Backend ustala k
 - **Podgląd konsekwencji** pozwala potwierdzić np. odwołanie ze stratą wejścia. Backend ponownie weryfikuje warunki przy zapisie; zmieniony skutek może wymagać nowego potwierdzenia.
 - **Identyfikator operacji rozliczeniowej** pomaga bezpiecznie ponowić zapis wypłaty. Nie jest ogólnym mechanizmem dla całego API.
 
-Po utracie połączenia przy POST nie należy zakładać ani sukcesu, ani porażki. Najpierw należy odświeżyć stan. Nie wszystkie akcje można bezpiecznie powtarzać identycznie — np. ponowne opłacenie już opłaconego zamówienia testowego zwraca konflikt reguły `ORDER_NOT_PAYABLE`.
+Po utracie połączenia przy POST nie należy zakładać ani sukcesu, ani porażki. Najpierw należy odświeżyć stan. Nie wszystkie akcje można bezpiecznie powtarzać identycznie - np. ponowne opłacenie już opłaconego zamówienia testowego zwraca konflikt reguły `ORDER_NOT_PAYABLE`.
 
 ## Błędy
 
@@ -131,7 +131,7 @@ Invoke-WebRequest http://localhost:8080/v3/api-docs -OutFile openapi.json
 curl -fsS http://localhost:8080/v3/api-docs -o openapi.json
 ```
 
-Plik jest wynikiem zbudowanej wersji — przed porównaniem sprawdź commit i profil środowiska. Do prób chronionych operacji dostarcz własny ID token z właściwego projektu Firebase; nie zapisuj go w Wiki ani repozytorium.
+Plik jest wynikiem zbudowanej wersji - przed porównaniem sprawdź commit i profil środowiska. Do prób chronionych operacji dostarcz własny ID token z właściwego projektu Firebase; nie zapisuj go w Wiki ani repozytorium.
 
 ## Źródła
 

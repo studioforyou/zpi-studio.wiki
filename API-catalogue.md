@@ -32,7 +32,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Dokumenty
 
 <details>
-<summary>Operacje (4) — rozwiń</summary>
+<summary>Operacje (4) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Grafik
 
 <details>
-<summary>Operacje (37) — rozwiń</summary>
+<summary>Operacje (37) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Kadra
 
 <details>
-<summary>Operacje (28) — rozwiń</summary>
+<summary>Operacje (28) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Karnety i odróbki
 
 <details>
-<summary>Operacje (21) — rozwiń</summary>
+<summary>Operacje (21) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Klienci
 
 <details>
-<summary>Operacje (18) — rozwiń</summary>
+<summary>Operacje (18) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -190,7 +190,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Komunikacja
 
 <details>
-<summary>Operacje (40) — rozwiń</summary>
+<summary>Operacje (40) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -240,7 +240,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Konfiguracja studia
 
 <details>
-<summary>Operacje (1) — rozwiń</summary>
+<summary>Operacje (1) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -251,7 +251,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Konta i uprawnienia
 
 <details>
-<summary>Operacje (21) — rozwiń</summary>
+<summary>Operacje (21) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -282,7 +282,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Oferta
 
 <details>
-<summary>Operacje (15) — rozwiń</summary>
+<summary>Operacje (15) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -307,7 +307,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Raporty i rozliczenia
 
 <details>
-<summary>Operacje (15) — rozwiń</summary>
+<summary>Operacje (15) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -332,7 +332,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Rezerwacje i obecność
 
 <details>
-<summary>Operacje (45) — rozwiń</summary>
+<summary>Operacje (45) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -387,7 +387,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Techniczne API
 
 <details>
-<summary>Operacje (1) — rozwiń</summary>
+<summary>Operacje (1) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -398,7 +398,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Treningi i grupy
 
 <details>
-<summary>Operacje (23) — rozwiń</summary>
+<summary>Operacje (23) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -431,7 +431,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Zamówienia i płatności testowe
 
 <details>
-<summary>Operacje (2) — rozwiń</summary>
+<summary>Operacje (2) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -443,7 +443,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Zaproszenia i aktywacja
 
 <details>
-<summary>Operacje (3) — rozwiń</summary>
+<summary>Operacje (3) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -456,7 +456,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 ### Zastępstwa
 
 <details>
-<summary>Operacje (12) — rozwiń</summary>
+<summary>Operacje (12) - rozwiń</summary>
 
 | Metoda i ścieżka | operationId | Opis z kontraktu |
 | --- | --- | --- |
@@ -481,7 +481,7 @@ Reguły wspólne: [Konwencje API](API-Convention). Uwierzytelnienie i dostęp do
 | --- | --- |
 | `GET /actuator/health` | Publiczny healthcheck. Odpowiedź nie jest testem całego przepływu biznesowego. |
 | `GET /v3/api-docs`, `GET /swagger-ui.html` | Publiczna specyfikacja i jej interfejs. |
-| `POST /internal/jobs/notifications/run` | Google OIDC konta Scheduler. Wykonuje także automatyczne odwołania/zapisy — nie uruchamiać jako próbnego pinga. |
+| `POST /internal/jobs/notifications/run` | Google OIDC konta Scheduler. Wykonuje także automatyczne odwołania/zapisy - nie uruchamiać jako próbnego pinga. |
 
 ## Granica wersji
 

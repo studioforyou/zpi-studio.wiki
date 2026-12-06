@@ -1,4 +1,4 @@
-**[StudioForYou — dokumentacja](Home)**
+**[StudioForYou - dokumentacja](Home)**
 
 **Cel i odbiór projektu**
 

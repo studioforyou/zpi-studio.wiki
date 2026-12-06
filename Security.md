@@ -40,13 +40,13 @@ Stan i role nie są kopiowane na stałe z tokenu. Konwerter odczytuje je z bazy 
 
 Uprawnienia nie są identyczne z rolami. Dla konta nieadministracyjnego efektywny zbiór to uprawnienia ról oraz nadania `GRANT`, pomniejszone o `REVOKE`. W obecnym `AccountLookup` rola `ADMIN` otrzymuje wszystkie uprawnienia słownika. Nadanie uprawnienia nie omija osobnego wymogu `hasRole('ADMIN')` na endpointach administracyjnych.
 
-Słownik obejmuje m.in. `CUSTOMER_ACCOUNT_CREATE`, `SCHEDULE_MANAGE_ALL`, `SCHEDULE_EDIT_OWN`, `AVAILABILITY_EDIT_OWN`, `CUSTOMER_HEALTH_READ`, `PASS_ADJUST` i `ATTENDANCE_CORRECT`. Obecność nazwy w słowniku nie dowodzi osobnego działającego ekranu — np. `ACCOUNT_APPROVE` pozostaje częścią modelu, mimo że nie ma pełnego samodzielnego onboardingu z rejestracji klienta.
+Słownik obejmuje m.in. `CUSTOMER_ACCOUNT_CREATE`, `SCHEDULE_MANAGE_ALL`, `SCHEDULE_EDIT_OWN`, `AVAILABILITY_EDIT_OWN`, `CUSTOMER_HEALTH_READ`, `PASS_ADJUST` i `ATTENDANCE_CORRECT`. Obecność nazwy w słowniku nie dowodzi osobnego działającego ekranu - np. `ACCOUNT_APPROVE` pozostaje częścią modelu, mimo że nie ma pełnego samodzielnego onboardingu z rejestracji klienta.
 
 Zmiany ról i wyjątków należą do administratora. Backend chroni ostatniego aktywnego administratora przed odebraniem roli; administracyjne operacje mają też ograniczenia dotyczące własnego konta.
 
 ## Opiekun i podopieczny
 
-Konto, profil uczestnika i profil kadry mają różne identyfikatory. Opiekun działa we własnej sesji w imieniu uprawnionego dziecka. Serwer ustala aktora z tokenu i sprawdza relację opieki — wybór awatara w aplikacji nie jest pełnomocnictwem sam w sobie.
+Konto, profil uczestnika i profil kadry mają różne identyfikatory. Opiekun działa we własnej sesji w imieniu uprawnionego dziecka. Serwer ustala aktora z tokenu i sprawdza relację opieki - wybór awatara w aplikacji nie jest pełnomocnictwem sam w sobie.
 
 Trener ma dostęp do przypisanych, aktywnych uczestników w zakresie konkretnej funkcji. Karta i notatki zdrowotne wymagają dodatkowych warunków. Brak dostępu do podopiecznego może być przedstawiony jako `404`, aby nie ujawniać istnienia niedostępnego rekordu.
 

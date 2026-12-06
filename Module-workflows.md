@@ -97,7 +97,7 @@ Dla automatycznego odwołania zbyt małej grupy osobny koordynator `ClassAutoCan
 
 ### Utworzenie
 
-`PersonalTrainingPlanningService` koordynuje jeden zapis obejmujący prywatny termin w `scheduling`, rezerwację w `booking`, finansowanie w `membership` i ewentualne rozpoczęcie współpracy klient–trener w `customer`. Doradcza blokada uczestnika serializuje równoległe próby zaplanowania go przez różnych trenerów. Grafik ponownie sprawdza prowadzącego i salę pod własnymi blokadami; kontrolowane są też konflikt planu uczestnika, dokumenty i karnet na dzień zajęć. Podgląd nie zastępuje walidacji przy zapisie.
+`PersonalTrainingPlanningService` koordynuje jeden zapis obejmujący prywatny termin w `scheduling`, rezerwację w `booking`, finansowanie w `membership` i ewentualne rozpoczęcie współpracy klient-trener w `customer`. Doradcza blokada uczestnika serializuje równoległe próby zaplanowania go przez różnych trenerów. Grafik ponownie sprawdza prowadzącego i salę pod własnymi blokadami; kontrolowane są też konflikt planu uczestnika, dokumenty i karnet na dzień zajęć. Podgląd nie zastępuje walidacji przy zapisie.
 
 ### Potwierdzenie i rozliczenie udziału
 
@@ -158,7 +158,7 @@ Odrzucenie lub wycofanie kandydatury zamyka jej rekord i może utworzyć nowe ot
 
 ## 7. Zakup karnetu i symulowana płatność
 
-`payments.PassOrderService` sprawdza prawo zakupu dla profilu, akceptację warunków i wybrany początek ważności. Tworzy zamówienie z jedną pozycją i przez `PassPurchases` karnet `PENDING_PAYMENT`. Osobne `payWithMock` blokuje zamówienie, zapisuje symulowaną płatność `MOCK`, oznacza zamówienie jako opłacone i aktywuje lub planuje karnet — w jednej transakcji.
+`payments.PassOrderService` sprawdza prawo zakupu dla profilu, akceptację warunków i wybrany początek ważności. Tworzy zamówienie z jedną pozycją i przez `PassPurchases` karnet `PENDING_PAYMENT`. Osobne `payWithMock` blokuje zamówienie, zapisuje symulowaną płatność `MOCK`, oznacza zamówienie jako opłacone i aktywuje lub planuje karnet - w jednej transakcji.
 
 Nie ma w tym przepływie strony operatora, prawdziwego obciążenia konta, potwierdzenia banku ani działającego webhooka. Dane tabeli `payment_webhook_event` nie oznaczają takiej integracji. Ponowna próba opłacenia zamówienia już po zmianie statusu jest odrzucana.
 

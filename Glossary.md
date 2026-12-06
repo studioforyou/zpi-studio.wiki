@@ -38,19 +38,19 @@
 
 | Skrót | Rozwinięcie i zastosowanie |
 | --- | --- |
-| ADR | Architecture Decision Record — zapis wyboru architektonicznego i jego konsekwencji. |
+| ADR | Architecture Decision Record - zapis wyboru architektonicznego i jego konsekwencji. |
 | API / REST | Interfejs HTTP udostępniający operacje i dane aplikacji. |
-| DTO | Data Transfer Object — jawny kształt wymiany danych, oddzielony od encji bazy. |
+| DTO | Data Transfer Object - jawny kształt wymiany danych, oddzielony od encji bazy. |
 | JWT / ID token | Podpisany token tożsamości używany do uwierzytelnienia żądania. |
-| OIDC | OpenID Connect — mechanizm użyty m.in. dla tożsamości Cloud Scheduler. |
+| OIDC | OpenID Connect - mechanizm użyty m.in. dla tożsamości Cloud Scheduler. |
 | RBAC | Dostęp wynikający z ról; w projekcie uzupełniony uprawnieniami i relacjami do zasobów. |
-| FCM / APNs | Firebase Cloud Messaging / Apple Push Notification service — usługi dostarczania push. |
+| FCM / APNs | Firebase Cloud Messaging / Apple Push Notification service - usługi dostarczania push. |
 | GCP / GCS | Google Cloud Platform / Google Cloud Storage. |
-| IAM | Identity and Access Management — uprawnienia usług chmurowych. |
+| IAM | Identity and Access Management - uprawnienia usług chmurowych. |
 | CI / CD | Automatyczne kontrole zmian / proces wdrożenia. |
 | JPA / JDBC | Mechanizmy dostępu do danych używane w backendzie. |
 | UTC / DST | Wspólny punkt odniesienia czasu / sezonowa zmiana czasu. |
-| PITR | Point-in-time recovery — odtwarzanie bazy do wybranej chwili w dostępnym oknie. |
+| PITR | Point-in-time recovery - odtwarzanie bazy do wybranej chwili w dostępnym oknie. |
 | RTO / RPO | Docelowy czas odtworzenia / dopuszczalny zakres utraty danych; nie są tu ustalonym SLA projektu. |
 | MUST / SHOULD / LATER / IDEA | Kategorie porządkujące zakres; sposób użycia w tej dokumentacji opisuje [Project-scope](Project-scope). |
 

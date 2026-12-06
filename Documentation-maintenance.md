@@ -26,7 +26,7 @@ Wiki łączy opis projektu. README komponentów służą szczegółom uruchomien
 3. Zaktualizować diagramy, przykłady, ograniczenia i odnośniki. Linki do kodu wiązać z tym samym SHA co opisywana wersja.
 4. Sprawdzić nawigację, wielkość liter slugów, tabele, bloki kodu, schematy Mermaid i adresy źródeł.
 5. Oznaczyć, jakie kontrole rzeczywiście wykonano. Test oparty o atrapę nie staje się testem produkcyjnej integracji.
-6. Powiązać zmianę Wiki z odpowiednim PR-em/issue. Po scaleniu większej zmiany odświeżyć wersję bazową Home i powiązanych katalogów.
+6. Powiązać zmianę Wiki z odpowiednim PR-em/issue. Po scaleniu większej zmiany odświeżyć informacje o wersji w odpowiednich rozdziałach i katalogach API oraz bazy danych.
 
 Strony o stabilnych adresach zachowują swoje slugi, np. `Backend-modules` i `API-Convention`. Tytuł może być polski, a identyfikatory API i kod pozostają angielskie. Zmiana nazwy pliku Wiki może zepsuć zewnętrzne odnośniki z README; preferować zachowanie adresu.
 

@@ -70,7 +70,7 @@ Dokumentacja opisuje port `5432` z aktualnego Compose. Prywatne lokalne konfigur
 
 Wewnątrz sieci Compose backend łączy się z `postgres:5432`. Nazwa `localhost` wewnątrz kontenera oznacza ten kontener, nie komputer ani bazę. PostgreSQL korzysta z wolumenu `postgres_data` montowanego w `/var/lib/postgresql`, zgodnie z układem obrazu PostgreSQL 18. Załączniki mają osobny wolumen `backend_files`.
 
-`docker compose stop` zatrzymuje usługi; `docker compose down` usuwa kontenery i sieć, zachowując nazwane wolumeny. Usunięcie wolumenów oznacza usunięcie danych — nie jest zwykłym sposobem na odświeżenie testowych terminów. [Instrukcja bazy](Database-instructions) wyjaśnia bezpieczne warianty pracy z osobną bazą.
+`docker compose stop` zatrzymuje usługi; `docker compose down` usuwa kontenery i sieć, zachowując nazwane wolumeny. Usunięcie wolumenów oznacza usunięcie danych - nie jest zwykłym sposobem na odświeżenie testowych terminów. [Instrukcja bazy](Database-instructions) wyjaśnia bezpieczne warianty pracy z osobną bazą.
 
 ### Backend w IDE zamiast w kontenerze
 
@@ -170,7 +170,7 @@ Dla stage: `flutter run --dart-define-from-file=env/staging.json` z `APP_FLAVOR=
 
 `flutter pub get` generuje również polskie lokalizacje; pliki `lib/l10n/generated/` nie są wersjonowane. Po dodaniu pluginów natywnych trzeba przebudować aplikację, sam hot reload nie zarejestruje nowego pluginu. Ping na ekranie logowania pomaga rozdzielić problem sieci od problemu logowania.
 
-iOS wymaga osobnego sprawdzenia podpisywania w Xcode. Dostarczony Android release używa obecnie klucza debug — nie jest gotowym podpisaniem wydania sklepowego. Dla FCM na iOS pozostaje otwarte [#238](https://github.com/studioforyou/zpi-studio/issues/238): konfiguracja Apple Developer/APNs i potwierdzenie dostarczania pushy.
+iOS wymaga osobnego sprawdzenia podpisywania w Xcode. Dostarczony Android release używa obecnie klucza debug - nie jest gotowym podpisaniem wydania sklepowego. Dla FCM na iOS pozostaje otwarte [#238](https://github.com/studioforyou/zpi-studio/issues/238): konfiguracja Apple Developer/APNs i potwierdzenie dostarczania pushy.
 
 ## 7. Minimalna kontrola po uruchomieniu
 

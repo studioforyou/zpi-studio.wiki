@@ -156,9 +156,9 @@ Podział MUST/SHOULD/LATER/IDEA i brak kompletnej historycznej mapy priorytetów
 
 | Zakres | Powiązanie | Dowody |
 | --- | --- | --- |
-| Fundament, baza i moduły | #19, #26–37, #41, #185 | [Architecture](Architecture), [Database-model](Database-model), [Testing-and-quality](Testing-and-quality) |
+| Fundament, baza i moduły | #19, #26-37, #41, #185 | [Architecture](Architecture), [Database-model](Database-model), [Testing-and-quality](Testing-and-quality) |
 | Utrzymanie i wdrożenie | #28, #29, #34, #35 | [Local-development](Local-development), [Infrastructure](Infrastructure), [CI-CD-process](CI-CD-process) |
-| Materiały ZPI | #172–176, #280 | [ZPI-documentation-guide](ZPI-documentation-guide) |
+| Materiały ZPI | #172-176, #280 | [ZPI-documentation-guide](ZPI-documentation-guide) |
 | Interfejsy i zmiany w toku | #281/#311, #282/#312, #121/#303 | [Mobile-application](Mobile-application), [Admin-application](Admin-application), [Limitations-and-roadmap](Limitations-and-roadmap) |
 
 ## Rozbieżności statusów i dalsza weryfikacja

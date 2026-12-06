@@ -143,7 +143,7 @@ Procedura do przygotowania i przećwiczenia dla środowiska:
 5. Dopiero po zatwierdzeniu wyniku zaplanuj przełączenie aplikacji, spójność zapisów powstałych po wybranym momencie i dostęp użytkowników.
 6. Zapisz faktyczny czas odtworzenia i stwierdzone braki, zamiast uznawać samą flagę backupu za wynik testu.
 
-Właściwy wariant PITR zależy od konfiguracji i dostępnych kopii instancji — szczegóły procedury dostawcy: [Cloud SQL PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr).
+Właściwy wariant PITR zależy od konfiguracji i dostępnych kopii instancji - szczegóły procedury dostawcy: [Cloud SQL PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr).
 
 ### Załączniki
 

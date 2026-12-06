@@ -61,7 +61,7 @@ Moduł `infrastructure/modules/app` jest współdzielonym stosem jednego środow
 
 Terraform nie ustawia jawnie budżetu CPU/RAM kontenera. Dockerfile uruchamia JVM z `-XX:MaxRAMPercentage=60`; procent odnosi się do faktycznego limitu kontenera. Nie należy traktować domyślnych wartości platformy jako przyjętego profilu wydajności lub potwierdzonego limitu użytkowników.
 
-Bucket nie ma włączonego soft delete: `retention_duration_seconds=0`. Skasowanie pliku po usunięciu wiadomości nie jest odwracalne przez funkcję aplikacji. Pobieranie i autoryzacja odbywają się przez backend — klient nie dostaje publicznego ani podpisanego URL do obiektu.
+Bucket nie ma włączonego soft delete: `retention_duration_seconds=0`. Skasowanie pliku po usunięciu wiadomości nie jest odwracalne przez funkcję aplikacji. Pobieranie i autoryzacja odbywają się przez backend - klient nie dostaje publicznego ani podpisanego URL do obiektu.
 
 ## Sekrety i konfiguracja procesu
 

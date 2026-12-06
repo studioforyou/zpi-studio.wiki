@@ -16,11 +16,11 @@ Szablon rozdziela cel i zakres, założenia, wymagania, projekt rozwiązania ora
 | 1. Symbole, oznaczenia, akronimy | [Glossary](Glossary). |
 | 2. Cel i zakres | [Project-scope](Project-scope). |
 | 3. Słownik pojęć | [Glossary](Glossary), [Domain-model-and-modules](Domain-model-and-modules). |
-| 4. Stan wiedzy / kontekst rozwiązania — część opcjonalna | Opis problemu i wyborów w [Project-scope](Project-scope), [Architecture](Architecture), [ADR-Decisions](ADR-Decisions). Nie przypisujemy zespołowi niewykonanych badań konkurencji. |
+| 4. Stan wiedzy / kontekst rozwiązania - część opcjonalna | Opis problemu i wyborów w [Project-scope](Project-scope), [Architecture](Architecture), [ADR-Decisions](ADR-Decisions). Nie przypisujemy zespołowi niewykonanych badań konkurencji. |
 | 5. Założenia wstępne | [Architecture](Architecture), [ADR-Decisions](ADR-Decisions), [Limitations-and-roadmap](Limitations-and-roadmap). |
 | 6. Wymagania produktu | [Project-scope](Project-scope), [Requirements-traceability](Requirements-traceability). |
 | 7. Projekt produktu | [Architecture](Architecture), [Backend-modules](Backend-modules), [Module-contracts](Module-contracts), [Database-model](Database-model), [Security](Security), [API-Convention](API-Convention). |
-| 8. Implementacja — część opcjonalna | [Module-workflows](Module-workflows), [Notifications](Notifications), [Reporting-and-settlements](Reporting-and-settlements), opisy [mobile](Mobile-application) i [web](Admin-application). |
+| 8. Implementacja - część opcjonalna | [Module-workflows](Module-workflows), [Notifications](Notifications), [Reporting-and-settlements](Reporting-and-settlements), opisy [mobile](Mobile-application) i [web](Admin-application). |
 | 9. Wyniki / demonstracja produktu | [Demonstration](Demonstration), [Testing-and-quality](Testing-and-quality), [Limitations-and-roadmap](Limitations-and-roadmap). |
 
 Instrukcje [uruchomienia](Local-development), [wdrożenia](Infrastructure), [CI/CD](CI-CD-process) i [utrzymania](Operations) uzupełniają projekt o informacje potrzebne osobie przejmującej system.

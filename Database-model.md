@@ -20,13 +20,13 @@ Diagramy relacji biznesowych są na stronie [Model domenowy](Domain-model-and-mo
 | Brak limitu | `customer_pass.entries_remaining = null` oznacza wejścia bez limitu; `0` oznacza brak dostępnych wejść. |
 | Historia | Zwykle statusy, daty końca/archiwizacji i dopisywane dzienniki. Nie jest to bezwzględny zakaz `DELETE`: są też operacje zastępujące relacje, usuwanie plików i czyszczenie rejestrów technicznych. |
 | Wersje | Wybrane zmiany wysyłają `version`/`expectedVersion`, a stare żądanie dostaje konflikt. Nie każda tabela ma taką kolumnę. |
-| Dane zdrowotne | Oddzielne rekordy notatek oraz kontrola uprawnienia i zgody na przypisaniu klient–trener. Sam odczyt danych z bazy nie zastępuje autoryzacji aplikacji. |
+| Dane zdrowotne | Oddzielne rekordy notatek oraz kontrola uprawnienia i zgody na przypisaniu klient-trener. Sam odczyt danych z bazy nie zastępuje autoryzacji aplikacji. |
 
 ## Pełny katalog tabel
 
 Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właściciel” oznacza obszar odpowiedzialności przyjęty na podstawie bieżącego kodu; wyjątki od izolacji odczytów opisano na stronie [Moduły backendu](Backend-modules#rozdzielenie-odpowiedzialności-a-stan-dostępu-do-danych).
 
-### Tożsamość — `identity` (10)
+### Tożsamość - `identity` (10)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -41,12 +41,12 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `account_permission_override` | Indywidualne nadanie lub odebranie uprawnienia kontu. |
 | `account_status_change` | Historia statusów konta, z autorem i powodem. |
 
-### Uczestnicy — `customer` (4) i kadra — `staff` (5)
+### Uczestnicy - `customer` (4) i kadra - `staff` (5)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
 | `customer_profile` | Profil dorosłego lub dziecka; opcjonalne unikalne `account_id`. Punkt odniesienia rezerwacji i uprawnień. |
-| `guardianship` | Dorosły profil opiekuna i profil dziecka. Nie jest bezpośrednią relacją konto–konto. |
+| `guardianship` | Dorosły profil opiekuna i profil dziecka. Nie jest bezpośrednią relacją konto-konto. |
 | `staff_assignment` | Bieżące i zakończone współprace uczestnika z pracownikiem, zakres oraz `can_view_health`. |
 | `customer_interest` | Zainteresowania usługami, wykorzystywane m.in. przy informacji o zapisach. |
 | `staff_profile` | Profil kadry powiązany z kontem, dane kontaktowe i status aktywności. |
@@ -55,7 +55,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `staff_time_off` | Nieobecności/urlopy, przedział czasu, status decyzji, autorzy i wersja. |
 | `staff_rate` | Zarezerwowany model stawek; nie służy obecnie do automatycznego naliczania rozliczeń. |
 
-### Oferta — `offering` (4) i konfiguracja — `configuration` (2)
+### Oferta - `offering` (4) i konfiguracja - `configuration` (2)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -66,7 +66,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `studio` | Dane studia, strefa, waluta, horyzont automatycznych zapisów, okno niezgodności i wymóg akceptacji zastępstw. |
 | `booking_policy` | Wersjonowane zasady studia/usługi/grupy/terminu. Wartość `null` pola oznacza dziedziczenie. |
 
-### Grupy i podopieczni — `trainings` (5)
+### Grupy i podopieczni - `trainings` (5)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -76,7 +76,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `health_note` | Ograniczenia zdrowotne i przeciwwskazania; notatka jest archiwizowana z autorem, a nie edytowana. |
 | `trainer_note` | Tabela przewidziana na osobne notatki trenerskie, bez odrębnej obsługi w obecnej aplikacji. |
 
-### Grafik i zastępstwa — `scheduling` (9)
+### Grafik i zastępstwa - `scheduling` (9)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -90,7 +90,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `substitution_request` | Zgłoszenie zastępstwa, oryginalny i zastępujący trener, kandydatura, decyzja i wersja. Jego obsługa jest w `scheduling`. |
 | `time_off_substitution` | Wybrane/odznaczone terminy nieobecności; klucz `(time_off_id, event_id)`. |
 
-### Rezerwacje — `booking` (3) i karnety — `membership` (5)
+### Rezerwacje - `booking` (3) i karnety - `membership` (5)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -103,7 +103,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `makeup_credit` | Jedna odróbka: źródłowy karnet, opcjonalna źródłowa rezerwacja, ważność i wykorzystanie. |
 | `pass_ledger` | Dziennik salda/ważności. Powiązanie z rezerwacją i rodzajem chroni przed ponownym rozliczeniem; V29 dodała odnośnik do zawieszenia. |
 
-### Dokumenty — `documents` (4)
+### Dokumenty - `documents` (4)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -112,7 +112,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `document_service_requirement` | Usługi wymagające danego dokumentu. |
 | `document_acceptance` | Uczestnik akceptujący wersję, konto wykonujące operację (np. opiekun) oraz ewentualne wycofanie. |
 
-### Komunikacja — `communication` (13)
+### Komunikacja - `communication` (13)
 
 | Tabela | Znaczenie i ważne powiązania |
 | --- | --- |
@@ -130,7 +130,7 @@ Nazwy w pierwszej kolumnie odpowiadają rzeczywistym tabelom migracji. „Właś
 | `device_token` | Token FCM aktualnego konta na urządzeniu, rejestracja i unieważnienie. |
 | `notification_lead_time` | Od jednego typu do wielu momentów przypomnienia przed zdarzeniem. |
 
-### Zamówienia — `payments` (4), rozliczenia — `reporting` (3) i infrastruktura (4)
+### Zamówienia - `payments` (4), rozliczenia - `reporting` (3) i infrastruktura (4)
 
 | Tabela | Właściciel | Znaczenie i ważne powiązania |
 | --- | --- | --- |
@@ -171,25 +171,25 @@ Dziennik karnetu, audyt oraz rewizje i wypłaty są dopisywane zgodnie z kontrak
 
 ## Elementy schematu bez pełnej implementacji
 
-- `local_credential` — aplikacja używa Firebase Authentication i nie ma lokalnego logowania hasłem Spring Security.
-- `payment_webhook_event` — brak realnego operatora i webhooków potwierdzających płatności. Samo istnienie tabeli nie oznacza integracji Przelewy24.
-- `staff_rate` — brak automatycznego liczenia wynagrodzenia ze stawek. Kwota miesięcznego rozliczenia jest zatwierdzana ręcznie.
-- `trainer_note` — osobny model notatek jest w schemacie, lecz zaimplementowana karta korzysta z `trainee_card` i `health_note`.
-- `calendar_feed` — funkcja synchronizacji kalendarza jest w otwartym PR #303, poza zakresem opisanego commita.
-- `reservation.client_confirmed_at` — istnieje w modelu, lecz obecny personalny przepływ nie wymaga drugiego potwierdzenia przez klienta; obsługuje zgłoszenie niezgodności.
+- `local_credential` - aplikacja używa Firebase Authentication i nie ma lokalnego logowania hasłem Spring Security.
+- `payment_webhook_event` - brak realnego operatora i webhooków potwierdzających płatności. Samo istnienie tabeli nie oznacza integracji Przelewy24.
+- `staff_rate` - brak automatycznego liczenia wynagrodzenia ze stawek. Kwota miesięcznego rozliczenia jest zatwierdzana ręcznie.
+- `trainer_note` - osobny model notatek jest w schemacie, lecz zaimplementowana karta korzysta z `trainee_card` i `health_note`.
+- `calendar_feed` - funkcja synchronizacji kalendarza jest w otwartym PR #303, poza zakresem opisanego commita.
+- `reservation.client_confirmed_at` - istnieje w modelu, lecz obecny personalny przepływ nie wymaga drugiego potwierdzenia przez klienta; obsługuje zgłoszenie niezgodności.
 
 ## Rozwój schematu po V2
 
 | Migracje | Zmiana ważna przy odczytywaniu starego modelu |
 | --- | --- |
-| V3–V4, V8 | Słowniki ról i szczegółowych uprawnień, w tym administrator. |
+| V3-V4, V8 | Słowniki ról i szczegółowych uprawnień, w tym administrator. |
 | V5 | Usunięcie pojemności jednostkowej sali i zastąpienie `units_used` flagą `blocks_whole_room`. |
-| V6–V7 | Flagi polityk i zapis warunków odwołania na rezerwacji. |
+| V6-V7 | Flagi polityk i zapis warunków odwołania na rezerwacji. |
 | V9 | Czasy przypomnień i rejestr publikacji Modulith; rola/profil odbiorcy powiadomienia. |
-| V10–V12 | Wybrany karnet kolejki, ustawienia rozmów i zapis skutku personalnego odwołania. |
-| V13–V19 | Typy/treści powiadomień; V15 dodatkowo tworzy `schedule_change_notice`, V16 wersjonuje kartę i autora archiwizacji notatki. |
-| V20–V21 | Wersje decyzji zastępstw i nieobecności, powiązanie zastępstwa z urlopem i wybór terminów. |
-| V23–V28 | Ogłoszenia, rezygnacja z odnowienia, kolejne typy powiadomień, skutek decyzji o sporze i szablony ogłoszeń. |
+| V10-V12 | Wybrany karnet kolejki, ustawienia rozmów i zapis skutku personalnego odwołania. |
+| V13-V19 | Typy/treści powiadomień; V15 dodatkowo tworzy `schedule_change_notice`, V16 wersjonuje kartę i autora archiwizacji notatki. |
+| V20-V21 | Wersje decyzji zastępstw i nieobecności, powiązanie zastępstwa z urlopem i wybór terminów. |
+| V23-V28 | Ogłoszenia, rezygnacja z odnowienia, kolejne typy powiadomień, skutek decyzji o sporze i szablony ogłoszeń. |
 | V29 | Powiązanie zmian ważności z konkretnym zawieszeniem w historii karnetu. |
 | V30 | Kolejność/rodzaj załącznika oraz wymiary i miniatury plików zdjęć. |
 | V31 | Preferencje według roli i kanału, flaga widoczności `notification.in_app`. |

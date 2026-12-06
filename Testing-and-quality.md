@@ -134,7 +134,7 @@ Podczas przygotowania tej wersji Wiki wykonano lekkie kontrole lokalne na wskaza
 | Nowa, osobna baza i start backendu | Zastosowane migracje do V32; aplikacja wystartowała |
 | `GET /v3/api-docs` | Dostępna specyfikacja OpenAPI 3.1.0 |
 | Health i anonimowe żądania dostępu | Health 200; `/api/v1/me` i `/api/v1/accounts` bez JWT: 401; wewnętrzny job bez OIDC: 401 |
-| Nawigacja Wiki i źródła | 406 wewnętrznych odnośników i 246 odnośników do plików/katalogów źródłowych — wskazane strony i ścieżki istnieją |
+| Nawigacja Wiki i źródła | 406 wewnętrznych odnośników i 253 odnośniki do plików/katalogów źródłowych - wskazane strony i ścieżki istnieją |
 | Diagramy Wiki | 14 diagramów przechodzi parsowanie Mermaid; ocenę wyświetlania na GitHubie należy odróżniać od kontroli składni |
 | Katalogi API i wymagań | Zgodne z OpenAPI i enumem: 286 operacji, 108 kodów głównych; macierz obejmuje wszystkie 116 issue oznaczonych `story` w badanym backlogu |
 

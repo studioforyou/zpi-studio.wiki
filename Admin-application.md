@@ -92,7 +92,7 @@ Statystyki są ładowane leniwie przy pierwszym wejściu. Biblioteka PDF i fonty
 
 ## Transport i bezpieczeństwo widoku
 
-Żądania korzystają z relatywnych ścieżek `/api/...`. W dev Vite przekazuje `/api` i `/actuator` do skonfigurowanego backendu. W opublikowanym panelu taki routing musi zapewnić serwer/reverse proxy — samo `API_PROXY_TARGET` działa tylko dla serwera developerskiego.
+Żądania korzystają z relatywnych ścieżek `/api/...`. W dev Vite przekazuje `/api` i `/actuator` do skonfigurowanego backendu. W opublikowanym panelu taki routing musi zapewnić serwer/reverse proxy - samo `API_PROXY_TARGET` działa tylko dla serwera developerskiego.
 
 `apiFetch` obsługuje JSON, tekst i odpowiedzi `204`, przekazuje `AbortSignal` i mapuje odpowiedź `application/problem+json` na `ApiError`. Przerwanie zapytania nie jest pokazywane jako awaria sieci. Panel nie łączy się bezpośrednio z PostgreSQL ani magazynem plików.
 

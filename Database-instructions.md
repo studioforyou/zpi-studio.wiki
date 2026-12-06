@@ -44,7 +44,7 @@ git fetch origin main
 python scripts/check_db_numbering.py --base origin/main
 ```
 
-Na opisanym commicie są **31 migracji wersjonowanych, ostatnia `V32`, oraz 32 pliki seeda, ostatni seed `35`**. Historyczne luki numerów nie są błędem. Skrypt wymaga poprawnych, unikalnych nazw, a dla plików dodawanych względem wskazanej bazy — kontynuacji numeracji bez nowej luki. Nie wykrywa natomiast błędnego biznesowo SQL, niezgodności aktualizacji danych ani wszystkich problemów współbieżności.
+Na opisanym commicie są **31 migracji wersjonowanych, ostatnia `V32`, oraz 32 pliki seeda, ostatni seed `35`**. Historyczne luki numerów nie są błędem. Skrypt wymaga poprawnych, unikalnych nazw, a dla plików dodawanych względem wskazanej bazy - kontynuacji numeracji bez nowej luki. Nie wykrywa natomiast błędnego biznesowo SQL, niezgodności aktualizacji danych ani wszystkich problemów współbieżności.
 
 Nazwa seeda ma format `R__seed_<NN>_<opis>.sql` z dwucyfrowym numerem. Migracje mają format `V<liczba>__<opis>.sql`. Te wzorce mają znaczenie: niepoprawnie nazwany plik może zostać pominięty przez Flyway.
 

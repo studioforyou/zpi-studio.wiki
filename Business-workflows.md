@@ -34,7 +34,7 @@ Skuteczny zapis łączy rezerwację z rozliczeniem wejścia i odświeża grafik 
 
 ## 4. Lista rezerwowa
 
-Na pełnych zajęciach objętych kolejką klient zamiast zwykłego zapisu dostaje **Dołącz do listy rezerwowej**. Dołączenie samo nie obciąża wejścia. Widok pokazuje pozycję i, jeśli dotyczy, powód blokujący przydział — np. brak dokumentu.
+Na pełnych zajęciach objętych kolejką klient zamiast zwykłego zapisu dostaje **Dołącz do listy rezerwowej**. Dołączenie samo nie obciąża wejścia. Widok pokazuje pozycję i, jeśli dotyczy, powód blokujący przydział - np. brak dokumentu.
 
 Gdy zwalnia się miejsce, system bierze pod uwagę kolejność oraz aktualną zdolność uczestnika do zapisu. Nieuprawniona w tej chwili osoba może zostać pominięta; pozycja w kolejce nie gwarantuje bezwarunkowej promocji.
 
