@@ -14,6 +14,7 @@
 - [Panel administratora](Admin-application)
 - [Raporty i rozliczenia](Reporting-and-settlements)
 - [Powiadomienia](Notifications)
+- [Wysyłka maili](E-mail-sending)
 
 **Uruchomienie i jakość**
 
